@@ -1,0 +1,30 @@
+Falsifies `page_tables::x86_64::no_amd_vi_device_table_entry_sets_a_reserved_bit`.
+
+The defect: `AmdVi::device_table_entry` masks its root into bits 51:12 instead of refusing a root
+that does not fit, which is what the kernel's `translating_dte` did before this constructor took
+over. A root with a bit above 51, or an unaligned one, is
+then silently turned into a different table's address, and the device walks that table.
+
+Expected to fail: `assert!(fits, "a root the field cannot hold was accepted")`, on the first root
+with a bit outside 51:12. The permitted-bits assertion does not see it, because the mask keeps the
+entry inside the permitted bits; the read-back is what catches it, which is why the harness asks
+both. Measured on patagonia 2026-10-05 (UTC), Kani 0.67.0.
+
+Region: 1 src/x86_64.rs AmdVi sha256:03addf44d550a53d0b63a68d9922cc0f0e2e6ef08dfb230aa26229544359a209
+
+diff --git a/src/x86_64.rs b/src/x86_64.rs
+--- a/src/x86_64.rs
++++ b/src/x86_64.rs
+@@ -514,11 +514,8 @@
+     ///
+     /// Name: ratified 2026-11-20 (UTC).
+     pub const fn device_table_entry(root: u64, domain: u16) -> Option<[u64; 4]> {
+-        if root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
+-            return None;
+-        }
+         Some([
+-            DTE_V | DTE_TV | DTE_MODE_4_LEVEL | root | DTE_IR | DTE_IW,
++            DTE_V | DTE_TV | DTE_MODE_4_LEVEL | (root & AMD_VI_PHYSICAL_ADDRESS_MASK) | DTE_IR | DTE_IW,
+             domain as u64,
+             0,
+             0,

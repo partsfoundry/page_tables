@@ -1,0 +1,210 @@
+# page_tables
+
+[![check](https://github.com/partsfoundry/page_tables/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/page_tables/actions/workflows/ci.yml?query=branch%3Amain)
+[![proofs](https://github.com/partsfoundry/page_tables/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/page_tables/actions/workflows/proofs.yml?query=branch%3Amain)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/page_tables#license)
+[![minimum Rust version](https://img.shields.io/badge/rust-1.87%2B-blue.svg)](https://github.com/partsfoundry/page_tables/blob/main/Cargo.toml)
+
+`page_tables` builds page tables for six hardware formats: aarch64, RISC-V Sv39, the T-Head Sv39
+variant, x86-64 Intel Architecture (IA) 32-bit extended (`IA-32e`), Virtualization Technology (VT) for Directed I/O (`VT-d`) and Advanced Micro Devices (AMD) I/O virtualization (AMD-Vi). Each format implements one trait, `PageFormat`,
+with its own encode and decode operations, while the walk that descends levels, allocates
+intermediate tables and writes a leaf lives once in `Mapper`. The crate is `no_std` and depends on
+nothing, and it contains no `unsafe` code of its own: the caller supplies the one pointer
+transform that reaches memory. Host tests build real tables, and Kani proves the address
+arithmetic and each encoding for every input.
+
+## What it does
+
+Every format uses 512-entry, 4 KiB tables and a 4 KiB base page, so a table is one frame and the
+frame allocator supplies page tables and nothing else. The same geometry gives 2 MiB and 1 GiB
+leaves one and two levels up. Each entry is a page table entry (PTE) in the format's own encoding,
+and its address field holds a physical page number (PPN).
+
+| format | type | levels | `SPLIT_SHIFT` | leaf sizes | what `leaf_flags` reports |
+|---|---|---|---|---|---|
+| aarch64 | `Aarch64` | 4 | 48 | 4 KiB, 2 MiB, 1 GiB | write, user, execute for either privilege, global, device; write-combining decodes as device |
+| Sv39 | `Sv39` | 3 | 38 | 4 KiB, 2 MiB, 1 GiB | write, user, execute at the privilege the `U` bit names, global, device |
+| T-Head Sv39 | `Sv39Mae` | 3 | 38 | 4 KiB, 2 MiB, 1 GiB | the same as `Sv39`; the memory type in bits 63:60 stays outside `Flags` |
+| IA-32e | `Ia32e` | 4 | 47 | 4 KiB, 2 MiB, 1 GiB | write, user, execute for either privilege, global, device, write-combining |
+| VT-d | `Vtd` | 4 | 47, a ceiling | 4 KiB | write only; read is implied by presence |
+| AMD-Vi | `AmdVi` | 4 | 47, a ceiling | 4 KiB | write only; read is granted by every leaf |
+
+- `Mapper` descends the levels, allocates intermediate tables through the caller's allocator, and
+  writes leaves. `map` maps one page, `map_block` one block, `map_range` a run of pages and
+  `map_span` a run with the largest fitting leaf at each step. `translate` walks the tables the way
+  the hardware does, `unmap` clears one leaf, and `unlink_table` cuts an intermediate table out of
+  the walk.
+- `Flags` is the portable statement of what a mapping grants. Every constructor is a named
+  combination, and `Flags::makes_writable_executable_pair` reports two mappings whose combination
+  would make a frame writable through one and executable through the other. A format translates
+  `Flags` to and from its own descriptor bits.
+- `MapError` says why the mapper refused a mapping. `TranslationLookasideBufferFlush` is the proof
+  that a table changed, because the translation lookaside buffer (TLB) may still hold the old
+  translation. `unmap` and `unlink_table` return one, and the caller discharges it
+  with `.flush(invalidate)` or with the `unsafe` `assume_no_stale_entry`.
+- `DirectMemoryAccessRegion` and `build_identity_domain` confine a device. An input/output memory
+  management unit (IOMMU) walks the CPU's own format, so a domain is a `Mapper` holding an identity
+  map in the low half over exactly the frames a device may reach. A device's direct memory access
+  (DMA) passes through these tables.
+- `Mapper::next_mapped` finds the first mapped page at or above a virtual address within a read
+  budget. It is the bound a listing needs to hold a lock for a fixed amount of work.
+- `PageTable` is one aligned table of 512 entries. `Half` names the low and high halves, and
+  `is_user_page_virtual_address` is the admission gate for a user mapping request.
+
+## EXAMPLES
+
+The caller owns the frames and supplies the pointer transform. This example builds real tables in
+host memory with `Vec<Box<PageTable>>`: a boxed table is 4 KiB-aligned, so its address serves as a
+physical address, and the `unsafe` block states that contract.
+
+```rust
+use std::cell::RefCell;
+
+use page_tables::{Aarch64, Flags, Half, Mapper, PageTable};
+
+// The caller's frames. A host allocation stands in for a physical frame, and keeping the boxes
+// here keeps them alive for as long as the mapper borrows them.
+let tables: RefCell<Vec<Box<PageTable>>> = RefCell::new(Vec::new());
+let new_table = || {
+    let table = Box::new(PageTable::new());
+    let physical_address = &*table as *const PageTable as u64;
+    tables.borrow_mut().push(table);
+    physical_address
+};
+
+let root = new_table();
+let to_pointer = (|physical_address: u64| physical_address as *mut PageTable) as fn(u64) -> *mut PageTable;
+// SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table. Every address this allocator returns has
+// the same property, and the transform maps a "physical" address to the host table it names.
+let mut mapper: Mapper<_, fn(u64) -> *mut PageTable, Aarch64> =
+    unsafe { Mapper::new(root, Half::Low, || Some(new_table()), to_pointer) };
+
+// Map a user code page, then ask the tables what the hardware would.
+mapper.map(0x40_0000, 0x8000_0000, Flags::user_code()).unwrap();
+assert_eq!(
+    mapper.translate(0x40_0000),
+    Some((0x8000_0000, Flags::user_code())),
+);
+
+// unmap hands back the frame and an obligation the type system will not let you drop.
+let (frame, flush) = mapper.unmap(0x40_0000).unwrap();
+assert_eq!(frame, 0x8000_0000);
+flush.flush(|virtual_address| assert_eq!(virtual_address, 0x40_0000));
+assert_eq!(mapper.translate(0x40_0000), None);
+```
+
+## What is proven
+
+Every claim below is a Kani harness, and every harness carries a falsification patch that turns it
+red at its own assertion. A patch is a record of the defect, not a suggestion.
+
+- The address arithmetic. For each CPU format, no index leaves its table, the indices and the page
+  offset tile the virtual address, distinct pages take distinct paths, and the two halves are
+  disjoint. The user gate admits exactly the aligned low half the format maps.
+- The encodings. A table entry never reads as a block, a leaf and a block keep the physical
+  address and the permissions apart, and no encoded leaf is both writable and executable. The
+  harness reads the address field from literals rather than through the crate's own constants.
+- The reserved bits. No VT-d entry and no AMD-Vi device table entry sets a bit its hardware
+  reserves, for every address, every flags combination and every domain identifier.
+- The DMA domain enumeration. For every region and index, the pages a domain maps are sound,
+  complete, injective and total: every page lies inside the grant, the builder enumerates every
+  whole page, no page repeats and the arithmetic never wraps.
+- The listing walk. A call reads at most its budget, and a gap it reports has nothing mapped below
+  where it resumes.
+- The block choice. Every leaf `map_span` writes has alignment and lies inside the span, and the
+  choice never passes over a fitting larger leaf.
+
+## Building and testing
+
+```sh
+cargo test
+```
+
+Add the three bare-metal targets before their first build, then build the library for each:
+
+```sh
+rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target riscv64imac-unknown-none-elf
+cargo build --lib --target x86_64-unknown-none
+```
+
+### Running the proofs
+
+Install Kani 0.68.0, then let it set up its model checker. The setup step downloads a solver, so it
+needs network access.
+
+```sh
+cargo install --locked kani-verifier --version 0.68.0
+cargo kani setup
+```
+
+Run one harness by its full path. `--exact` matches the whole path, so a bare name finds nothing.
+
+```sh
+cargo kani --harness aarch64::verification::a_table_entry_is_never_a_block --exact
+```
+
+A passing run prints warnings that mean nothing here: `use of an unstable feature`, `Found the
+following unsupported constructs`, `aborting path on assume(false)`, checks described as
+unreachable code, and future-compatibility warnings from Kani's toolchain. The answer is the last
+line, `Complete - N successfully verified harnesses, 0 failures, N total.`
+
+The `proofs` workflow shards the harnesses across jobs. Measure a full local run with
+`/usr/bin/time -v cargo kani`; this page states no time, because machine speed and solver version
+move it.
+
+### Running one falsification patch
+
+A patch weakens the code the harness reads. Apply it, run the harness, and the run must fail.
+Restore the source afterwards.
+
+```sh
+patch -p1 --no-backup-if-mismatch < falsifications/aarch64.verification.a_table_entry_is_never_a_block.patch
+cargo kani --harness aarch64::verification::a_table_entry_is_never_a_block --exact
+git checkout -- src
+```
+
+The failing run ends `VERIFICATION:- FAILED` and names the assertion the patch turned red. Each
+hunk's `Region:` line, in the prose head beside `Architecture:`, names the item the weakening lives
+in and the SHA-256 (Secure Hash Algorithm 256) digest of the text it replaces. The check holds the
+hunk to that text rather than to a line number: it accepts a moved hunk and refuses one whose text
+changed. Record a hunk with the template's `falsify.py --record <module>::<harness>`, never by hand.
+
+## BUGS
+
+- A live mapping cannot change its permissions. Unmap it and map it again, because a valid-to-valid
+  store is what the break-before-make rule forbids.
+- There is no `unmap_block`. A block comes out only as a whole, or by cutting its intermediate
+  table, and there is no range walk or iterator over a mapping.
+- An emptied intermediate table stays linked. The mapper does not own frames and cannot free one,
+  so `Mapper::next_mapped` reads the empty slots and can report a gap where a pruned tree would
+  read nothing.
+- A kernel mapping hold raises `MapError::WritableAndExecutable`, not this crate, because only the
+  kernel knows what else a space maps. `MapError::BadRegion` comes from the domain builder
+  and from a range or span whose end wraps.
+- The IOMMU formats' `SPLIT_SHIFT = 47` is a ceiling, not a split. A frame above 128 TiB answers
+  `WrongHalf`, an error about a concept an I/O virtual address does not have.
+- `PageTable::entries` is public, so a caller can bypass the format. `Flags` implements neither
+  `Hash` nor `Ord`.
+- Sv39 `SW_DEVICE` is software bookkeeping in a bit the hardware ignores. Svpbmt bits 62:61 are
+  future work, and `Sv39Mae` bit 60 is the trustable `T` bit OpenBSD calls `SH`.
+- A reader replays the five host-test falsification patches (`blocks.*` and `nth_allocation.*`) by
+  hand: the proofs workflow replays Kani harnesses only. Miri reports the host tests' integer-to-pointer
+  casts, which are the tests' stand-in for a physical address.
+
+## Minimum Rust version
+
+Rust 1.87. The badge under the title states the same number, and `check` fails when the two
+disagree.
+
+```sh
+rustup toolchain install 1.87 --profile minimal
+cargo +1.87 test
+cargo +1.87 build --lib --target aarch64-unknown-none-softfloat
+```
+
+## License
+
+Licensed under either of the MIT license (`LICENSE-MIT`) or the Apache License, Version 2.0
+(`LICENSE-APACHE`), at your option.

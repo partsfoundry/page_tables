@@ -1,0 +1,31 @@
+Falsifies `page_tables::x86_64::index_is_always_in_bounds`.
+
+The defect: the table is declared with 256 entries. This is the half of the property the other
+two records do not touch: the harness does not assert `index < 512`, it asserts `index <
+ENTRIES`, and `ENTRIES` is what sizes `PageTable::entries`. So the proof is a statement that
+the mask and the array agree, and it is worth having precisely because the two are written in
+different files with no shared constant between them: `index` masks a literal `0x1ff`, and
+`PageTable` is `[u64; ENTRIES]`. Shrink one and the walk writes off the end of a table with
+nothing else in the crate objecting.
+
+Expected to fail: `assert!(Ia32e::index(virtual_address, level) < crate::ENTRIES)`, for any `virtual_address` whose
+selected field is 256 or more. A wrong `ENTRIES` also gives `PageTable` the wrong size, but
+nothing in the crate asserts that size, which is the point.
+
+**The index math is shared and the proof is not.** Each ISA states the
+property itself; the `aarch64` and `sv39` records break the mask in two other ways.
+
+Region: 1 src/page_table.rs ENTRIES sha256:55d8182f8672b4bb44046c6f466c794cedaad45c6538d56eb64de219fc880121
+
+diff --git a/src/page_table.rs b/src/page_table.rs
+--- a/src/page_table.rs
++++ b/src/page_table.rs
+@@ -1,7 +1,7 @@
+ //! **One 4 KiB table of 512 entries**, the unit every format's walk descends through.
+ 
+ /// Entries per table. 4096 bytes / 8 bytes. The same for every format we support.
+-pub const ENTRIES: usize = 512;
++pub const ENTRIES: usize = 256;
+ 
+ /// A page table: one 4 KiB frame of entries.
+ ///

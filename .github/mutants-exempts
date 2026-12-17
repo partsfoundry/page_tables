@@ -1,0 +1,43 @@
+# A mutant that survives goes here, one per line, with the reason it is equivalent behavior:
+#   src/lib.rs: replace | with ^ in flags # the two operands share no bit
+# Such an entry holds while lines above the mutant change. When the same mutation survives more
+# than once in one function, one entry ending `(N mutants)` covers exactly N of them:
+#   src/lib.rs: replace | with ^ in Flags::bits (2 mutants) # the flags never share a bit
+# A line without a reason is refused, and a line naming a survivor that no longer exists is
+# refused too, so this list can only shrink by a diff that says why.
+
+src/aarch64.rs: replace | with ^ in <impl PageFormat for Aarch64>::table_entry (2 mutants) # the address, valid and table-or-page fields are distinct single bits, per THE_DESCRIPTOR_FIELDS_SHARE_NO_BIT
+src/aarch64.rs: replace | with ^ in <impl PageFormat for Aarch64>::leaf_entry (3 mutants) # every descriptor field the attributes write shares no bit, per THE_DESCRIPTOR_FIELDS_SHARE_NO_BIT
+src/aarch64.rs: replace | with ^ in <impl PageFormat for Aarch64>::block_entry (2 mutants) # the descriptor's fields share no bit, per THE_DESCRIPTOR_FIELDS_SHARE_NO_BIT
+src/aarch64.rs: replace << with >> (2 mutants) # VALID is 1 << 0 and AP_RW_EL1 is 0b00 << 6, identities in either direction
+src/flags.rs: replace | with ^ in Flags::kernel_code # ACCESS_KERNEL_EXEC and ACCESS_GLOBAL are distinct single bits, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::kernel_data # ACCESS_WRITE and ACCESS_GLOBAL are distinct single bits, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::device (2 mutants) # ACCESS_WRITE, ACCESS_GLOBAL and ACCESS_DEVICE are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::write_combining (3 mutants) # the four access bits are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::user_code # ACCESS_USER and ACCESS_USER_EXEC are distinct single bits, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::user_data # ACCESS_USER and ACCESS_WRITE are distinct single bits, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::user_device (2 mutants) # ACCESS_USER, ACCESS_WRITE and ACCESS_DEVICE are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::user_write_combining (3 mutants) # the four access bits are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace | with ^ in Flags::user_device_read_only # ACCESS_USER and ACCESS_DEVICE are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
+src/flags.rs: replace << with >> # every access bit is 1 << n, and a shift by zero in either direction is the identity
+src/sv39.rs: replace | with ^ in Sv39::attributes (2 mutants) # the PTE's fields share no bit, per THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
+src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39>::table_entry # the PPN field and V share no bit, per THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
+src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39>::leaf_entry (2 mutants) # the PPN field, V and every attribute share no bit, per THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
+src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39>::is_block (2 mutants) # R, W and X are distinct single bits, so | and ^ agree
+src/sv39.rs: replace | with ^ in Sv39Mae::memory_type (3 mutants) # the memory-type bits are distinct and share no bit, per THE_MEMORY_TYPE_BITS_SHARE_NO_BIT
+src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39Mae>::leaf_entry # the Sv39 leaf and the memory-type field share no bit, per THE_MEMORY_TYPE_BITS_SHARE_NO_BIT
+src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39Mae>::block_entry # the Sv39 block and the memory-type field share no bit, per THE_MEMORY_TYPE_BITS_SHARE_NO_BIT
+src/sv39.rs: replace << with >> # V is 1 << 0, the identity in either direction
+src/x86_64.rs: replace | with ^ in Ia32e::attributes (4 mutants) # the entry's fields share no bit, per THE_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for Ia32e>::table_entry (3 mutants) # the address, P, RW and USER_SUPERVISOR share no bit, per THE_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for Ia32e>::leaf_entry (2 mutants) # the address, P and every attribute share no bit, per THE_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for Ia32e>::block_entry (3 mutants) # the address, P, PS and every attribute share no bit, per THE_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for Vtd>::is_present # VTD_R and VTD_W are distinct single bits, so | and ^ agree
+src/x86_64.rs: replace | with ^ in <impl PageFormat for Vtd>::table_entry (2 mutants) # the address field, VTD_R and VTD_W share no bit, per THE_VTD_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for Vtd>::leaf_entry # the address field and VTD_R share no bit, per THE_VTD_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for AmdVi>::table_entry (4 mutants) # the address field, PR, NextLevel, IR and IW share no bit, per THE_AMD_VI_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in <impl PageFormat for AmdVi>::leaf_entry (3 mutants) # the address field, PR, FC, IR and IW share no bit, per THE_AMD_VI_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in AmdVi::device_table_entry (5 mutants) # V, TV, Mode, the root field, IR and IW share no bit, per THE_DEVICE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace | with ^ in AmdVi::blocked_device_table_entry (3 mutants) # V, TV, Mode and the root field share no bit, per THE_DEVICE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
+src/x86_64.rs: replace << with >> (4 mutants) # P, VTD_R, AMD_VI_PRESENT and DTE_V are each 1 << 0, the identity in either direction
+src/x86_64.rs: replace | with ^ # the right operand is a cleared byte, `(RESET & !0xff00) | 0x01 << 8`, which an assertion cannot state without a `!` the tool also mutates; algebraic equivalence
