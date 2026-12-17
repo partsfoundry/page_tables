@@ -3,7 +3,7 @@
 [![check](https://github.com/partsfoundry/page_tables/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/page_tables/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/page_tables/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/page_tables/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/page_tables#license)
-[![minimum Rust version](https://img.shields.io/badge/rust-1.87%2B-blue.svg)](https://github.com/partsfoundry/page_tables/blob/main/Cargo.toml)
+[![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/page_tables/blob/main/Cargo.toml)
 
 `page_tables` builds page tables for six hardware formats: aarch64, RISC-V Sv39, the T-Head Sv39
 variant, x86-64 Intel Architecture (IA) 32-bit extended (`IA-32e`), Virtualization Technology (VT) for Directed I/O (`VT-d`) and Advanced Micro Devices (AMD) I/O virtualization (AMD-Vi). Each format implements one trait, `PageFormat`,
@@ -195,13 +195,13 @@ changed. Record a hunk with the template's `falsify.py --record <module>::<harne
 
 ## Minimum Rust version
 
-Rust 1.87. The badge under the title states the same number, and `check` fails when the two
+Rust 1.88. The badge under the title states the same number, and `check` fails when the two
 disagree.
 
 ```sh
-rustup toolchain install 1.87 --profile minimal
-cargo +1.87 test
-cargo +1.87 build --lib --target aarch64-unknown-none-softfloat
+rustup toolchain install 1.88 --profile minimal
+cargo +1.88 test
+cargo +1.88 build --lib --target aarch64-unknown-none-softfloat
 ```
 
 ## License
