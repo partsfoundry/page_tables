@@ -1130,7 +1130,8 @@ mod verification {
     /// Falsification: replayable `falsifications/x86_64.verification.no_vtd_entry_ever_sets_a_reserved_bit.patch`
     /// **No `Vtd` leaf or table entry ever sets a bit VT-d treats as reserved**, over every
     /// physical address and every portable `Flags` constructor. This is the property
-    /// `a_vtd_leaf_sets_no_bit_outside_read_write_and_address` checks by example; Kani closes it
+    /// `a_vtd_leaf_sets_no_bit_outside_read_write_and_physical_address` checks by example; Kani
+    /// closes it
     /// for every address and flag combination, since QEMU's model and real silicon fault a
     /// transaction on a reserved bit. Every assertion is a literal, because a check through the
     /// encoder's own constants holds for every value they take..

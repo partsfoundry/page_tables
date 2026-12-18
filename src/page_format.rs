@@ -127,7 +127,7 @@ pub trait PageFormat {
         ((virtual_address >> shift) & 0x1ff) as usize
     }
 
-    /// Does `virtual_address` lie in `half` for this format? The top bits (above [`SPLIT_SHIFT`](Self::SPLIT_`SH`IFT))
+    /// Does `virtual_address` lie in `half` for this format? The top bits (above [`SPLIT_SHIFT`](Self::SPLIT_SHIFT))
     /// must be all-zero for the low half or all-one for the high half; anything between is
     /// non-canonical and faults.
     fn is_in_half(half: Half, virtual_address: u64) -> bool {

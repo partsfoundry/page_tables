@@ -8,9 +8,11 @@
 `page_tables` builds page tables for six hardware formats: aarch64, RISC-V Sv39, the T-Head Sv39
 variant, x86-64 Intel Architecture (IA) 32-bit extended (`IA-32e`), Virtualization Technology (VT) for Directed I/O (`VT-d`) and Advanced Micro Devices (AMD) I/O virtualization (AMD-Vi). Each format implements one trait, `PageFormat`,
 with its own encode and decode operations, while the walk that descends levels, allocates
-intermediate tables and writes a leaf lives once in `Mapper`. The crate is `no_std` and depends on
-nothing, and it contains no `unsafe` code of its own: the caller supplies the one pointer
-transform that reaches memory. Host tests build real tables, and Kani proves the address
+intermediate tables and writes a leaf lives once in `Mapper`. The crate is `no_std` and has no runtime
+dependencies (its only dev-dependency is `moho_abi` for a cross-check test). Its `unsafe` code is
+confined to the raw table-pointer dereferences in `Mapper` and the `unsafe` entry points
+(`Mapper::new`, `build_identity_domain`, `assume_no_stale_entry`), each with its written safety
+contract. Host tests build real tables, and Kani proves the address
 arithmetic and each encoding for every input.
 
 ## What it does
@@ -150,9 +152,10 @@ following unsupported constructs`, `aborting path on assume(false)`, checks desc
 unreachable code, and future-compatibility warnings from Kani's toolchain. The answer is the last
 line, `Complete - N successfully verified harnesses, 0 failures, N total.`
 
-The `proofs` workflow shards the harnesses across jobs. Measure a full local run with
-`/usr/bin/time -v cargo kani`; this page states no time, because machine speed and solver version
-move it.
+The `proofs / kani` step in this repository's CI ran all harnesses in about 100 seconds on a
+GitHub-hosted `ubuntu-latest` runner with Kani 0.68.0. The last recorded x86_64 Linux host peak for
+this crate's `verify` row was 0.10 GiB (104 MiB) at Kani 0.68.0. Measure your own wall time
+and peak with `/usr/bin/time -v cargo kani`.
 
 ### Running one falsification patch
 

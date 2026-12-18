@@ -13,7 +13,7 @@ address and `0` in the other, with the rest equal.
 **The index math is shared and the proof is not.** The `aarch64` and `sv39` records break the
 stride and the field width; this one leaves both right and breaks the reduction.
 
-Region: 1 src/page_format.rs PageFormat::index sha256:563eee487cf4db1456a3ebbc6635773df402760c1ad71a0a306c76f1cf9aa7e6
+Region: 1 src/page_format.rs PageFormat::index sha256:0e45c45c330c387e3f2e3196975fc1261d262be5f933aab063d9047bee841d89
 
 diff --git a/src/page_format.rs b/src/page_format.rs
 --- a/src/page_format.rs
@@ -26,4 +26,4 @@ diff --git a/src/page_format.rs b/src/page_format.rs
 +        ((virtual_address >> shift) % 0x1ff) as usize
      }
  
-     /// Does `virtual_address` lie in `half` for this format? The top bits (above [`SPLIT_SHIFT`](Self::SPLIT_`SH`IFT))
+     /// Does `virtual_address` lie in `half` for this format? The top bits (above [`SPLIT_SHIFT`](Self::SPLIT_SHIFT))

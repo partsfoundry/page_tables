@@ -7,7 +7,7 @@ whose PPN has any of its low 9 bits set, or a gigapage with any of its low 18, i
 misaligned superpage, and the hardware raises a page fault on it rather than ignoring
 the bits.
 
-Expected to fail: `assert_eq!(ppn_as_address, physical_address & physical_address_bits, ...)` for any `physical_address` with a
+Expected to fail: `assert_eq!(ppn_as_physical_address, physical_address & physical_address_bits, ...)` for any `physical_address` with a
 bit set below the superpage's alignment.
 
 Region: 1 src/sv39.rs Sv39::block_entry sha256:0b7f67d2ac860f21e0c25174424cf2c08255ff0469a22ef58660a5c71135c90a

@@ -8,7 +8,7 @@ the encoder sets a reserved bit (a page fault on first touch) or selects a diffe
 memory type, and the `Mapper`'s own alignment refusal is the only thing standing
 between that and the hardware.
 
-Expected to fail: `assert_eq!(block & 0x000f_ffff_ffff_f000 & !address_bits, 0, ...)`
+Expected to fail: `assert_eq!(block & 0x000f_ffff_ffff_f000 & !physical_address_mask, 0, ...)`
 for any `physical_address` with a bit set between 12 and the block's alignment.
 
 Region: 1 src/x86_64.rs Ia32e::block_entry sha256:09034635cb6655a1a7fd2d56a209d2af30c035674ca899ebd7cf12c77a056298
