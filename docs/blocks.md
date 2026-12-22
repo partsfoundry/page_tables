@@ -12,7 +12,7 @@ every input. The walk that writes the chosen leaf stays tested.
 
 | harness | property |
 |---|---|
-| `verification::a_chosen_leaf_is_aligned_and_inside_the_span` | **soundness**: every leaf `Mapper::map_span` writes is aligned at both ends, no larger than the caller allowed, and lies wholly inside what is left of the span, so blocks map no byte the equivalent pages would not |
+| `verification::a_chosen_leaf_is_aligned_and_inside_the_span` | **soundness**: every leaf size `PageSize::largest_fitting` chooses is aligned at both ends, no larger than the caller allowed, and lies wholly inside what is left of the span, so blocks map no byte the equivalent pages would not |
 | `verification::the_chosen_leaf_is_the_largest_that_fits` | **completeness**: no fitting larger leaf is passed over; soundness alone is satisfied by always answering 4 KiB |
 | `x86_64` / `aarch64` / `sv39` `::a_block_keeps_address_and_permissions_apart` | each format's block encoding, over every `u64` address and every `Flags` constructor: the address in its architectural field, nothing set below the block's alignment (reserved on x86, `RES0` on aarch64, a misaligned-superpage fault on Sv39), the format's block marker as a literal bit pattern, and the flags round-tripping; on x86 also W^X on the hardware bits |
 | `x86_64` / `aarch64` / `sv39` `::a_table_entry_is_never_a_block` | no table pointer ever reads as a block, so the walk never stops at a table or descends into a block |

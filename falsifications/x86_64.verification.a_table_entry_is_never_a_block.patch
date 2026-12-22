@@ -7,7 +7,7 @@ same `|` chain does not look out of place. It is not a permission: with `PS` set
 1 GiB page and a PDE maps a 2 MiB page, at the physical address that was meant to be the next
 table's. The walk stops early and the process is handed the page tables themselves.
 
-Expected to fail: `assert!(!Ia32e::is_block(Ia32e::table_entry(physical_address)))`, for every `physical_address`, since
+Expected to fail: `assert!(!Ia32e::is_block(Ia32e::table_entry(physical_address, 0)))`, for every `physical_address`, since
 `is_block` here is `entry & PS != 0`.
 
 The `Vtd` format next door encodes its own tables separately and is unaffected, which is why

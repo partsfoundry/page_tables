@@ -44,8 +44,8 @@ pub enum MapError {
     BadRegion,
     /// **The address space already maps this frame with flags that, beside these, would make the
     /// page writable through one mapping and executable through the other**
-    /// ([`Flags::makes_writable_executable_pair`]). Nothing in this crate raises it: the kernel's
-    /// mapping hold does, because only it knows what else a space maps.
+    /// ([`Flags::makes_writable_executable_pair`]). Nothing in this crate returns it: a caller that
+    /// tracks aliases may, because only the caller knows what else a space maps.
     ///
     /// Name: ratified 2026-11-20 (UTC).
     WritableAndExecutable,
@@ -555,7 +555,9 @@ where
     ///
     /// Name: ratified 2026-11-20 (UTC).
     pub fn walk(&self, virtual_address: u64, readable: impl Fn(u64) -> bool) -> Walk {
-        const { assert!(F::LEVELS <= MAXIMUM_WALK) };
+        const {
+            assert!(F::LEVELS <= MAXIMUM_WALK);
+        }
         let mut walk = Walk {
             steps: [WalkStep::default(); MAXIMUM_WALK],
             step_count: 0,

@@ -58,7 +58,9 @@ pub(crate) fn next_mapped_in<F: PageFormat>(
     if !cursor.is_multiple_of(PAGE_SIZE) {
         return Err(MapError::Misaligned);
     }
-    const { assert!(F::LEVELS <= MAXIMUM_LEVELS) };
+    const {
+        assert!(F::LEVELS <= MAXIMUM_LEVELS);
+    }
     let budget = budget.max(F::LEVELS);
     // The table read at each level on the way down to `virtual_address`; `tables[0]` is the root.
     let mut tables = [0u64; MAXIMUM_LEVELS];
