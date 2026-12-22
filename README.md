@@ -165,7 +165,7 @@ Restore the source afterwards.
 ```sh
 patch -p1 --no-backup-if-mismatch < falsifications/aarch64.verification.a_table_entry_is_never_a_block.patch
 cargo kani --harness aarch64::verification::a_table_entry_is_never_a_block --exact
-git checkout -- src
+git apply -R falsifications/aarch64.verification.a_table_entry_is_never_a_block.patch
 ```
 
 The failing run ends `VERIFICATION:- FAILED` and names the assertion the patch turned red. Each
