@@ -18,8 +18,8 @@ fn any_size() -> PageSize {
 }
 
 /// Falsification: replayable `falsifications/verification.a_chosen_leaf_is_aligned_and_inside_the_span.patch`
-/// **Soundness, the security direction: every leaf `map_span` writes is aligned at both ends
-/// and lies wholly inside what is left of the span**, and is never larger than the caller
+/// **Soundness, the security direction: every leaf size `largest_fitting` chooses is aligned at both
+/// ends and lies wholly inside what is left of the span**, and is never larger than the caller
 /// allowed, for every page-aligned `virtual_address`, `physical_address` and length. With this, the blocks cover no byte
 /// the equivalent run of pages would not.
 #[kani::proof]

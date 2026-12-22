@@ -13,7 +13,9 @@ dependencies (its only dev-dependency is `moho_abi` for a cross-check test). Its
 confined to the raw table-pointer dereferences in `Mapper` and the `unsafe` entry points
 (`Mapper::new`, `build_identity_domain`, `assume_no_stale_entry`), each with its written safety
 contract. Host tests build real tables, and Kani proves the address
-arithmetic and each encoding for every input.
+arithmetic and these encodings for every input: the aarch64, Sv39 and IA-32e leaf, block and table
+entries, the VT-d leaf and table entries, and the AMD-Vi device table entry. No harness names
+`Sv39Mae` or the AMD-Vi leaf and directory entries yet.
 
 ## What it does
 
@@ -52,6 +54,10 @@ and its address field holds a physical page number (PPN).
   budget. It is the bound a listing needs to hold a lock for a fixed amount of work.
 - `PageTable` is one aligned table of 512 entries. `Half` names the low and high halves, and
   `is_user_page_virtual_address` is the admission gate for a user mapping request.
+
+Two documents go deeper: [`docs/design.md`](docs/design.md) explains how the crate builds its page
+tables and why each format differs, and [`docs/blocks.md`](docs/blocks.md) covers the 2 MiB and
+1 GiB leaves and their proofs.
 
 ## EXAMPLES
 
@@ -98,7 +104,8 @@ assert_eq!(mapper.translate(0x40_0000), None);
 ## What is proven
 
 Every claim below is a Kani harness, and every harness carries a falsification patch that turns it
-red at its own assertion. A patch is a record of the defect, not a suggestion.
+red: at one of its assertions, or, for the totality claim, at an arithmetic overflow panic. A
+patch is a record of the defect, not a suggestion.
 
 - The address arithmetic. For each CPU format, no index leaves its table, the indices and the page
   offset tile the virtual address, distinct pages take distinct paths, and the two halves are
@@ -113,10 +120,27 @@ red at its own assertion. A patch is a record of the defect, not a suggestion.
   whole page, no page repeats and the arithmetic never wraps.
 - The listing walk. A call reads at most its budget, and a gap it reports has nothing mapped below
   where it resumes.
-- The block choice. Every leaf `map_span` writes has alignment and lies inside the span, and the
-  choice never passes over a fitting larger leaf.
+- The block choice. `PageSize::largest_fitting` chooses an aligned leaf size inside the span and
+  never passes over a fitting larger leaf. The walk that writes the chosen leaf stays tested.
+
+## Using it
+
+The crate keeps `publish = false` in `Cargo.toml`, so crates.io and docs.rs do not serve it. Add
+it to a Cargo project by Git:
+
+```toml
+[dependencies]
+page_tables = { git = "https://github.com/partsfoundry/page_tables" }
+```
+
+Build its documentation with `cargo doc --no-deps`; the generated page is
+`target/doc/page_tables/index.html`.
 
 ## Building and testing
+
+Install Rust with the official `rustup` installer at <https://rustup.rs>. Install a C compiler and
+linker for the host tests; on Debian or Ubuntu, `apt-get install -y build-essential` installs them.
+Then run the tests:
 
 ```sh
 cargo test
@@ -134,7 +158,8 @@ cargo build --lib --target x86_64-unknown-none
 ### Running the proofs
 
 Install Kani 0.68.0, then let it set up its model checker. The setup step downloads a solver, so it
-needs network access.
+needs network access. On Debian or Ubuntu, `apt-get install -y time` installs `/usr/bin/time` for
+the timing step below.
 
 ```sh
 cargo install --locked kani-verifier --version 0.68.0
@@ -142,6 +167,7 @@ cargo kani setup
 ```
 
 Run one harness by its full path. `--exact` matches the whole path, so a bare name finds nothing.
+`cargo kani list` prints every harness's full name.
 
 ```sh
 cargo kani --harness aarch64::verification::a_table_entry_is_never_a_block --exact
@@ -149,8 +175,8 @@ cargo kani --harness aarch64::verification::a_table_entry_is_never_a_block --exa
 
 A passing run prints warnings that mean nothing here: `use of an unstable feature`, `Found the
 following unsupported constructs`, `aborting path on assume(false)`, checks described as
-unreachable code, and future-compatibility warnings from Kani's toolchain. The answer is the last
-line, `Complete - N successfully verified harnesses, 0 failures, N total.`
+unreachable code, and future-compatibility warnings from Kani or a dependency. The answer is the
+last line, `Complete - N successfully verified harnesses, 0 failures, N total.`
 
 The `proofs / kani` step in this repository's CI ran all harnesses in about 100 seconds on a
 GitHub-hosted `ubuntu-latest` runner with Kani 0.68.0. The last recorded x86_64 Linux host peak for
@@ -163,16 +189,48 @@ A patch weakens the code the harness reads. Apply it, run the harness, and the r
 Restore the source afterwards.
 
 ```sh
-patch -p1 --no-backup-if-mismatch < falsifications/aarch64.verification.a_table_entry_is_never_a_block.patch
+git apply -p1 falsifications/aarch64.verification.a_table_entry_is_never_a_block.patch
 cargo kani --harness aarch64::verification::a_table_entry_is_never_a_block --exact
-git checkout -- src
+git apply -R -p1 falsifications/aarch64.verification.a_table_entry_is_never_a_block.patch
 ```
 
 The failing run ends `VERIFICATION:- FAILED` and names the assertion the patch turned red. Each
-hunk's `Region:` line, in the prose head beside `Architecture:`, names the item the weakening lives
-in and the SHA-256 (Secure Hash Algorithm 256) digest of the text it replaces. The check holds the
-hunk to that text rather than to a line number: it accepts a moved hunk and refuses one whose text
-changed. Record a hunk with the template's `falsify.py --record <module>::<harness>`, never by hand.
+Kani patch's prose head carries a `Falsifies` line, a `The defect:` paragraph, an `Expected to
+fail:` paragraph and a `Region:` line. `Region:` names the item the weakening lives in and the
+SHA-256 (Secure Hash Algorithm 256) digest of the text it replaces. The check holds the hunk to
+that text rather than to a line number: it accepts a moved hunk and refuses one whose text changed.
+Record a hunk with the `falsify.py` script in the `helpers` directory of
+[`partsfoundry/crate-workflows`](https://github.com/partsfoundry/crate-workflows/tree/main/helpers),
+never by hand. From that directory, run
+`python3 falsify.py --manifest-path <crate>/Cargo.toml --record <module>::<harness>`.
+
+### Replaying the host-test patches
+
+The five host-test patches replay with `git apply -p1` and the test target that owns each test,
+run from the crate root. Each `cargo test` command must fail, and its output ends
+`test result: FAILED` with the assertion the patch turned red above it:
+
+```sh
+git apply -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
+cargo test --test blocks the_top_user_page_is_never_mapped_on_ia32e
+git apply -R -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
+
+git apply -p1 falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
+cargo test --test nth_allocation a_failed_domain_build_maps_a_prefix
+git apply -R -p1 falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
+
+git apply -p1 falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
+cargo test --test nth_allocation a_failed_map_block_leaks_no_table
+git apply -R -p1 falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
+
+git apply -p1 falsifications/nth_allocation.a_failed_map_range_leaks_no_table.patch
+cargo test --test nth_allocation a_failed_map_range_leaks_no_table
+git apply -R -p1 falsifications/nth_allocation.a_failed_map_range_leaks_no_table.patch
+
+git apply -p1 falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.patch
+cargo test --test nth_allocation a_failed_map_span_maps_a_prefix
+git apply -R -p1 falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.patch
+```
 
 ## BUGS
 
@@ -183,17 +241,21 @@ changed. Record a hunk with the template's `falsify.py --record <module>::<harne
 - An emptied intermediate table stays linked. The mapper does not own frames and cannot free one,
   so `Mapper::next_mapped` reads the empty slots and can report a gap where a pruned tree would
   read nothing.
-- A kernel mapping hold raises `MapError::WritableAndExecutable`, not this crate, because only the
-  kernel knows what else a space maps. `MapError::BadRegion` comes from the domain builder
+- This crate never returns `MapError::WritableAndExecutable`; a caller that tracks aliases may,
+  when a mapping would make a frame writable through one mapping and executable through another.
+  `MapError::BadRegion` comes from the domain builder
   and from a range or span whose end wraps.
 - The IOMMU formats' `SPLIT_SHIFT = 47` is a ceiling, not a split. A frame above 128 TiB answers
   `WrongHalf`, an error about a concept an I/O virtual address does not have.
+- `Ia32e` refuses to map the top page of the low half (`0x0000_7fff_ffff_f000`) with
+  `MapError::ReservedPage`; the other formats map the whole low half.
 - `PageTable::entries` is public, so a caller can bypass the format. `Flags` implements neither
   `Hash` nor `Ord`.
 - Sv39 `SW_DEVICE` is software bookkeeping in a bit the hardware ignores. Svpbmt bits 62:61 are
   future work, and `Sv39Mae` bit 60 is the trustable `T` bit OpenBSD calls `SH`.
 - A reader replays the five host-test falsification patches (`blocks.*` and `nth_allocation.*`) by
-  hand: the proofs workflow replays Kani harnesses only. Miri reports the host tests' integer-to-pointer
+  hand, as the commands under "Replaying the host-test patches" show: the proofs workflow replays
+  Kani harnesses only. Miri reports the host tests' integer-to-pointer
   casts, which are the tests' stand-in for a physical address.
 
 ## Minimum Rust version
@@ -203,6 +265,7 @@ disagree.
 
 ```sh
 rustup toolchain install 1.88 --profile minimal
+rustup target add --toolchain 1.88 aarch64-unknown-none-softfloat
 cargo +1.88 test
 cargo +1.88 build --lib --target aarch64-unknown-none-softfloat
 ```

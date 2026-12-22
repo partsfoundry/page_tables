@@ -555,7 +555,9 @@ where
     ///
     /// Name: ratified 2026-11-20 (UTC).
     pub fn walk(&self, virtual_address: u64, readable: impl Fn(u64) -> bool) -> Walk {
-        const { assert!(F::LEVELS <= MAXIMUM_WALK) };
+        const {
+            assert!(F::LEVELS <= MAXIMUM_WALK);
+        }
         let mut walk = Walk {
             steps: [WalkStep::default(); MAXIMUM_WALK],
             step_count: 0,

@@ -9,7 +9,7 @@ With this, a user program may name a non-canonical address and the walk indexes 
 bits that mean nothing, which is a translation the hardware and the kernel disagree
 about.
 
-Expected to fail: `assert_eq!(is_user_page_virtual_address::<Sv39>(virtual_address), virtual_address & 0xfff == 0 && virtual_address >>
+Expected to fail: `assert_eq!(crate::is_user_page_virtual_address::<Sv39>(virtual_address), virtual_address & 0xfff == 0 && virtual_address >>
 38 == 0)`, on any aligned non-canonical address. The second assertion,
 `assert!(Sv39::is_in_half(Half::Low, virtual_address) && !Sv39::is_in_half(Half::High, virtual_address))`, fails
 with it for the same address, and that is worth having: it is the one that says
