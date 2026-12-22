@@ -206,8 +206,8 @@ never by hand. From that directory, run
 ### Replaying the host-test patches
 
 The five host-test patches replay with `git apply -p1` and the test target that owns each test,
-run from the crate root. Each `cargo test` command must fail, and its output ends
-`test result: FAILED` with the assertion the patch turned red above it:
+run from the crate root. Each `cargo test` command must fail, and its output carries
+`test result: FAILED`, with the assertion the patch turned red above it:
 
 ```sh
 git apply -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
