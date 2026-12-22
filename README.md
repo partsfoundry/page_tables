@@ -178,10 +178,9 @@ following unsupported constructs`, `aborting path on assume(false)`, checks desc
 unreachable code, and future-compatibility warnings from Kani or a dependency. The answer is the
 last line, `Complete - N successfully verified harnesses, 0 failures, N total.`
 
-The `proofs / kani` step in this repository's CI ran all harnesses in about 100 seconds on a
-GitHub-hosted `ubuntu-latest` runner with Kani 0.68.0. The last recorded x86_64 Linux host peak for
-this crate's `verify` row was 0.10 GiB (104 MiB) at Kani 0.68.0. Measure your own wall time
-and peak with `/usr/bin/time -v cargo kani`.
+On an x86_64 Linux host with Kani 0.68.0, `/usr/bin/time -v cargo kani` at commit `0c0c7e0e975e`
+verified all 40 harnesses in 2 minutes 32 seconds of wall time, with a maximum resident set size
+of 715,236 KiB (698 MiB). Measure your own wall time and peak with `/usr/bin/time -v cargo kani`.
 
 ### Running one falsification patch
 
