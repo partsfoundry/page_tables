@@ -10,14 +10,15 @@ not enough and the bit pattern is asserted as a literal.
 
 Expected to fail: `assert_eq!(block & 0b11, 0b01, "not a block descriptor")`.
 
-Region: 1 src/aarch64.rs Aarch64::block_entry sha256:346fa7687626b7d32557bc5ff6b7afdee10c707caf6eb0e143e7d4e259ab9d94
+Region: 1 src/aarch64.rs Aarch64::block_entry sha256:359446bd8f65469a7b34a4b1dc9690a4867bcfa94d7e6ff466aabef9acb25200
 
 diff --git a/src/aarch64.rs b/src/aarch64.rs
+index 7912e79..3deec4b 100644
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -207,7 +207,7 @@
+@@ -215,7 +215,7 @@
              PageSize::TwoMebibytes | PageSize::OneGibibyte => Some(
-                 (physical_address & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
+                 (physical_address.get() & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
                      | Self::attributes(flags)
 -                    | VALID,
 +                    | TABLE_OR_PAGE | VALID,

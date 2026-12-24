@@ -10,15 +10,16 @@ with a bit outside 51:12. The permitted-bits assertion does not see it, because 
 entry inside the permitted bits; the read-back is what catches it, which is why the harness asks
 both. Measured on patagonia 2026-10-05 (UTC), Kani 0.67.0.
 
-Region: 1 src/x86_64.rs AmdVi sha256:03addf44d550a53d0b63a68d9922cc0f0e2e6ef08dfb230aa26229544359a209
+Region: 1 src/x86_64.rs AmdVi sha256:fe5a4cce33d45ad002bbc2c5374dcac86a9fb57d69a4710d5606064eba1eb2c3
 
 diff --git a/src/x86_64.rs b/src/x86_64.rs
+index ec977be..d9fa530 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -514,11 +514,8 @@
-     ///
+@@ -535,11 +535,8 @@
      /// Name: ratified 2026-11-20 (UTC).
-     pub const fn device_table_entry(root: u64, domain: u16) -> Option<[u64; 4]> {
+     pub const fn device_table_entry(root: PhysicalMemoryAddress, domain: u16) -> Option<[u64; 4]> {
+         let root = root.get();
 -        if root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
 -            return None;
 -        }

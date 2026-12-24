@@ -15,15 +15,16 @@ Injectivity is the property with the least obvious consequence of the four, and 
 because `Mapper::map` refuses a second write to a live leaf: without it a perfectly legal grant
 fails its own build with `AlreadyMapped`, which reads as a caller error and is not one.
 
-Region: 1 src/domain.rs grant_page sha256:697485fb07c7f57250457c5135a048af98353c870865f9ce4747adbbcbbca62c
+Region: 1 src/domain.rs grant_page sha256:1603cc7d21e1c4c0ef42fc0b8485d654a21892e26bd92f8fb252f8a6acbe30ab
 
 diff --git a/src/domain.rs b/src/domain.rs
+index cf99e0c..14a392f 100644
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -59,7 +59,7 @@
+@@ -62,7 +62,7 @@
  /// the enumeration is total for any region and index. Soundness rests on [`grant_pages`] flooring
  /// the count, and the whole-page test below is defense in depth.
- pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<u64> {
+ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryAddress> {
 -    let off = i.checked_mul(PAGE_SIZE)?;
 +    let off = (i as u32 as u64).checked_mul(PAGE_SIZE)?;
      // The whole page must fit: a trailing partial page is not one of the grant's pages.
