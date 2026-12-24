@@ -156,17 +156,20 @@ mod verification {
         let i: u64 = kani::any();
         if let Ok(pages) = grant_pages(r) {
             kani::assume(i < pages);
-            let page = grant_page(r, i).expect("a page index below the count always resolves");
+            let page = grant_page(r, i)
+                .expect("a page index below the count always resolves")
+                .get();
             assert!(
                 page.is_multiple_of(PAGE_SIZE),
                 "an unaligned page was mapped"
             );
-            assert!(page >= r.base, "a page below the grant was mapped");
+            assert!(page >= r.base.get(), "a page below the grant was mapped");
             let end = page
                 .checked_add(PAGE_SIZE)
                 .expect("an enumerated page cannot end past u64");
             let limit = r
                 .base
+                .get()
                 .checked_add(r.size)
                 .expect("an accepted grant has an end");
             assert!(end <= limit, "a page past the end of the grant was mapped");
