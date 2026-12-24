@@ -648,8 +648,8 @@ fn unmap_then_map_reuses_the_intermediate_tables() {
     .expect("intermediate tables were thrown away");
 }
 
-/// `#[must_use]` catches `m.unmap(virtual_cpu(virtual_address));` as a bare statement. It does NOT catch
-/// `let (physical_address, _) = m.unmap(virtual_cpu(virtual_address))?;`, which is exactly the shape the mistake takes in real
+/// `#[must_use]` catches `m.unmap(virtual_address);` as a bare statement. It does NOT catch
+/// `let (physical_address, _) = m.unmap(virtual_address)?;`, which is exactly the shape the mistake takes in real
 /// code. Rust has no linear types, so the only way to make "you must consume this"
 /// enforceable is to make NOT consuming it fail loudly.
 #[test]

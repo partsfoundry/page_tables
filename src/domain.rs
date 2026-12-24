@@ -1,8 +1,9 @@
 //! **The portable DMA-domain seam**: an IOMMU translates every address a device emits through
 //! tables in the CPU's own format (the System Memory Management Unit (`SMMUv3`) walks [`Aarch64`](crate::Aarch64), the RISC-V IOMMU walks
-//! [`Sv39`](crate::Sv39)), so a DMA domain is a [`Mapper`] holding an identity map, in the low
-//! half, over exactly the frames the device may reach. Its leaves are user-accessible and never
-//! executable, because a single-stage RISC-V IOMMU faults on a leaf whose U bit is clear.
+//! [`Sv39`](crate::Sv39)), so a DMA domain is a [`Mapper`] of `VirtualDeviceAddress` holding an
+//! identity map, in the low half, over exactly the frames the device may reach. Its leaves are
+//! user-accessible and never executable, because a single-stage RISC-V IOMMU faults on a leaf whose
+//! U bit is clear.
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualDeviceAddress};
 
@@ -72,9 +73,11 @@ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryA
 
 /// **Build a device's DMA domain: an identity map over `regions` and nothing else.** `root` becomes
 /// the top-level table (what the IOMMU's stream table entry (STE) or context descriptor points at), `allocate_page_frame`
-/// supplies intermediate tables, `physical_to_pointer` is [`Mapper`]'s transform, and `F` is the format.
+/// supplies intermediate tables, `physical_to_pointer` is the transform of the domain (a [`Mapper`]
+/// of `VirtualDeviceAddress`), and `F` is the format.
 /// Every page is mapped IOVA == PA with its region's [`DirectMemoryAccessRegion::flags`]; overlapping regions fail
-/// with [`MapError::AlreadyMapped`].
+/// with [`MapError::AlreadyMapped`]. A caller who reopens a domain names `VirtualDeviceAddress` as
+/// the fourth parameter, because the default is a CPU's mapper.
 ///
 /// # Safety
 /// `root` and every frame `allocate_page_frame` returns must be zeroed and page-aligned, and `physical_to_pointer`

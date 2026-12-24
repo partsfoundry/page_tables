@@ -31,6 +31,8 @@ where
 impl<V: VirtualAddressKind> TranslationLookasideBufferFlush<V> {
     /// Discharge the obligation by actually invalidating. The crate emits no instructions, so the
     /// caller supplies the architecture's invalidate (aarch64 `tlbi vaae1is`, RISC-V `sfence.vma`, x86 `invlpg`).
+    /// For a device's domain (`V` is `VirtualDeviceAddress`) the caller invalidates the IOMMU's own
+    /// TLB, by the IOMMU's command: those instructions are for the CPU's.
     pub fn flush(self, invalidate: impl FnOnce(V)) {
         let virtual_address = self.virtual_address;
         core::mem::forget(self); // discharged: do not run the Drop below
