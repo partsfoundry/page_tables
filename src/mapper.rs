@@ -177,22 +177,16 @@ where
     /// # // host addresses, so the identity cast is the transform.
     /// # let mut m: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
     /// #     unsafe { Mapper::new(root, Half::Low, || Some(fresh()), to_ptr) };
+    /// let frame = PhysicalMemoryAddress::new;
     /// // A user text page. There is no writable-and-executable constructor to pass here at all.
-    /// m.map(0x40_0000, PhysicalMemoryAddress::new(0x4000_0000), Flags::user_code()).unwrap();
+    /// m.map(0x40_0000, frame(0x4000_0000), Flags::user_code()).unwrap();
     /// let (physical_address, flags) = m.translate(0x40_0000).unwrap();
     /// assert!(physical_address.get() == 0x4000_0000 && flags.is_user_executable() && !flags.is_writable());
     ///
     /// // Overwriting a live mapping would go valid to valid and leak the old frame: refused.
-    /// assert_eq!(
-    ///     m.map(0x40_0000, PhysicalMemoryAddress::new(0x5000_0000), Flags::user_data()),
-    ///     Err(MapError::AlreadyMapped),
-    /// );
+    /// assert_eq!(m.map(0x40_0000, frame(0x5000_0000), Flags::user_data()), Err(MapError::AlreadyMapped));
     /// // A kernel address in user tables is a mapping the CPU would never consult.
-    /// let kernel = m.map(
-    ///     0xffff_0000_0000_0000,
-    ///     PhysicalMemoryAddress::new(0x4000_0000),
-    ///     Flags::kernel_data(),
-    /// );
+    /// let kernel = m.map(0xffff_0000_0000_0000, frame(0x4000_0000), Flags::kernel_data());
     /// assert_eq!(kernel, Err(MapError::WrongHalf));
     /// # drop(m); // the mapper borrows the tables; it goes first
     /// # for p in tables.borrow_mut().drain(..) {
