@@ -7,16 +7,18 @@ use crate::VirtualAddressKind;
 /// **Translation lookaside buffer flush: proof that a page table changed and the translation
 /// lookaside buffer (TLB) may now be lying.**
 ///
-/// A changed mapping that is not invalidated leaves the CPU using the old translation, and memory
-/// reads back as the previous owner's data. `unmap` returns this; it is `#[must_use]`, and only
-/// [`flush`](Self::flush) or the `unsafe` [`assume_no_stale_entry`](Self::assume_no_stale_entry)
-/// discharges it. [`MapError::AlreadyMapped`](crate::MapError::AlreadyMapped) forces
-/// break-before-make. Mapping a page that was invalid needs none, since the hardware may not cache
-/// a faulting entry.
+/// A changed mapping that is not invalidated leaves the hardware using the old translation, and
+/// memory reads back as the previous owner's data. `unmap` returns this; it is `#[must_use]`, and
+/// only [`flush`](Self::flush) or the `unsafe`
+/// [`assume_no_stale_entry`](Self::assume_no_stale_entry) discharges it.
+/// [`MapError::AlreadyMapped`](crate::MapError::AlreadyMapped) forces
+/// break-before-make. Mapping a page that was invalid returns none, since a CPU may not cache a
+/// faulting entry. An IOMMU may: VT-d with Caching Mode set, and AMD-Vi with `NpCache` set. There
+/// the caller of `map` invalidates the IOMMU's TLB for the pages it mapped.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[must_use = "a page table changed: the TLB MUST be invalidated, or the CPU keeps using the old \
-              translation and memory reads back as the previous owner's data"]
+#[must_use = "a page table changed: the TLB MUST be invalidated, or the hardware keeps using the \
+              old translation and memory reads back as the previous owner's data"]
 #[derive(Debug, PartialEq, Eq)]
 #[doc(alias = "TLB")]
 #[doc(alias = "TlbFlush")]
@@ -66,7 +68,7 @@ impl<V: VirtualAddressKind> Drop for TranslationLookasideBufferFlush<V> {
     fn drop(&mut self) {
         panic!(
             "page table changed at {:#x} but the TLB was never invalidated: \
-             the CPU is still using the old translation. \
+             the hardware is still using the old translation. \
              Call .flush() or (unsafely) .assume_no_stale_entry().",
             self.virtual_address.get()
         );
