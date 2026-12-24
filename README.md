@@ -134,12 +134,14 @@ it to a Cargo project by Git:
 
 ```toml
 [dependencies]
-page_tables = { git = "https://github.com/partsfoundry/page_tables" }
+page_tables = { git = "https://github.com/partsfoundry/page_tables", rev = "<full commit hash>" }
 memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
 ```
 
-The second line gives the type of the physical addresses that `page_tables` takes and returns. A
-caller names that commit, because another one gives a different type that does not match.
+The second line gives the type of the physical addresses that `page_tables` takes and returns. Name
+it by `rev`, with the commit that `Cargo.toml` names at the `page_tables` commit you pin. Another
+commit, or the same one named by its tag, gives a different `PhysicalMemoryAddress` type that does
+not match.
 
 Build its documentation with `cargo doc --no-deps`; the generated page is
 `target/doc/page_tables/index.html`.
