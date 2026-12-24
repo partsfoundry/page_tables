@@ -12,9 +12,10 @@ use crate::VirtualAddressKind;
 /// only [`flush`](Self::flush) or the `unsafe`
 /// [`assume_no_stale_entry`](Self::assume_no_stale_entry) discharges it.
 /// [`MapError::AlreadyMapped`](crate::MapError::AlreadyMapped) forces
-/// break-before-make. Mapping a page that was invalid returns none, since a CPU may not cache a
-/// faulting entry. An IOMMU may: VT-d with Caching Mode set, and AMD-Vi with `NpCache` set. There
-/// the caller of `map` invalidates the IOMMU's TLB for the pages it mapped.
+/// break-before-make. Mapping a page that was invalid returns none, but some hardware may have
+/// cached the invalid entry: a RISC-V hart, a RISC-V IOMMU, VT-d with Caching Mode set, and AMD-Vi
+/// with `NpCache` set. There the caller of `map` invalidates the pages it mapped. On a RISC-V hart
+/// it may instead wait for the page fault and run `sfence.vma` then.
 ///
 /// Name: ratified 2026-11-20 (UTC).
 #[must_use = "a page table changed: the TLB MUST be invalidated, or the hardware keeps using the \
