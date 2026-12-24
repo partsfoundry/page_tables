@@ -19,14 +19,15 @@ The same rewrite added the address-field assertion, which catches the encoder/de
 moving together; `sv39.verification.the_leaf_keeps_physical_address_and_permissions_apart.patch`
 records that half.
 
-Region: 1 src/aarch64.rs Aarch64::leaf_entry sha256:6e6fd3893b526d6e9d4517f23f46d2fe5ecd355b398142f49e7e63a288c98ee0
+Region: 1 src/aarch64.rs Aarch64::leaf_entry sha256:6cbae6cad3a07a9e583a651bdb5b9949a10fa30f769d91d68ea590aa047e6028
 
 diff --git a/src/aarch64.rs b/src/aarch64.rs
+index 7912e79..c6e64cb 100644
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -170,7 +170,7 @@
- 
-     fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+@@ -174,7 +174,7 @@
+     fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+         let physical_address = physical_address.get();
          // At L3, `0b11` means PAGE, not TABLE. Same bits, different meaning by level.
 -        (physical_address & PHYSICAL_ADDRESS_MASK) | Self::attributes(flags) | TABLE_OR_PAGE | VALID
 +        (physical_address & PHYSICAL_ADDRESS_MASK) | Self::attributes(flags) | VALID

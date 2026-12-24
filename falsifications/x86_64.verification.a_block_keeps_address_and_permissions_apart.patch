@@ -11,17 +11,18 @@ between that and the hardware.
 Expected to fail: `assert_eq!(block & 0x000f_ffff_ffff_f000 & !physical_address_mask, 0, ...)`
 for any `physical_address` with a bit set between 12 and the block's alignment.
 
-Region: 1 src/x86_64.rs Ia32e::block_entry sha256:09034635cb6655a1a7fd2d56a209d2af30c035674ca899ebd7cf12c77a056298
+Region: 1 src/x86_64.rs Ia32e::block_entry sha256:5a58e65591ef33d2d4ae12d6ee2652c0f60900038169a68d7d602e52222db298
 
 diff --git a/src/x86_64.rs b/src/x86_64.rs
+index ec977be..8115d6e 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -220,7 +220,7 @@
+@@ -228,7 +228,7 @@
          match size {
              PageSize::FourKibibytes => Some(Self::leaf_entry(physical_address, flags)),
              PageSize::TwoMebibytes | PageSize::OneGibibyte => Some(
--                (physical_address & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
-+                (physical_address & PHYSICAL_ADDRESS_MASK)
+-                (physical_address.get() & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
++                (physical_address.get() & PHYSICAL_ADDRESS_MASK)
                      | P
                      | PS
                      | Self::attributes(flags),

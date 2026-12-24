@@ -4,6 +4,8 @@
 //! half, over exactly the frames the device may reach. Its leaves are user-accessible and never
 //! executable, because a single-stage RISC-V IOMMU faults on a leaf whose U bit is clear.
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use crate::{Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable};
 
 /// A physical region a device is allowed to touch: `[base, base + size)`, 4 KiB aligned.
@@ -13,7 +15,7 @@ use crate::{Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirectMemoryAccessRegion {
     /// Physical address of the first byte.
-    pub base: u64,
+    pub base: PhysicalMemoryAddress,
     /// Length in bytes.
     pub size: u64,
     /// **Whether the device may write the region, as well as read it.** Read is always granted:
@@ -54,11 +56,12 @@ pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, MapError> {
 }
 
 /// **The I/O virtual address (IOVA) of the `i`th whole page of a grant, which is also its physical
-/// address (PA) (the domain is identity).**
+/// address (PA) (the domain is identity).** The answer is the physical page, and the domain maps it
+/// at the equal I/O virtual address.
 /// `None` if `i` does not name a whole page of this region; every add and multiply is checked, so
 /// the enumeration is total for any region and index. Soundness rests on [`grant_pages`] flooring
 /// the count, and the whole-page test below is defense in depth.
-pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<u64> {
+pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryAddress> {
     let off = i.checked_mul(PAGE_SIZE)?;
     // The whole page must fit: a trailing partial page is not one of the grant's pages.
     if off.checked_add(PAGE_SIZE)? > r.size {
@@ -78,14 +81,14 @@ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<u64> {
 /// must satisfy [`Mapper`]'s contract (the tables are reachable through it). The caller owns `root`
 /// and must not install it anywhere until this returns `Ok`.
 pub unsafe fn build_identity_domain<A, P, F>(
-    root: u64,
+    root: PhysicalMemoryAddress,
     allocate_page_frame: A,
     physical_to_pointer: P,
     regions: &[DirectMemoryAccessRegion],
 ) -> Result<(), MapError>
 where
-    A: FnMut() -> Option<u64>,
-    P: Fn(u64) -> *mut PageTable,
+    A: FnMut() -> Option<PhysicalMemoryAddress>,
+    P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
     F: PageFormat,
 {
     // IOVA == PA in the low half, so the WrongHalf guard refuses a region in the high half, which
@@ -104,7 +107,9 @@ where
             let page = grant_page(*r, i).ok_or(MapError::BadRegion)?;
             // The tables are not installed yet, so no leaf needs a flush. `AlreadyMapped` means two
             // grants overlap, and fails the build closed.
-            m.map(page, page, r.flags())?;
+            // This is where the identity is chosen: the address the device emits equals the
+            // physical one.
+            m.map(page.get(), page, r.flags())?;
         }
     }
     Ok(())
@@ -124,7 +129,7 @@ mod verification {
     #[kani::proof]
     fn the_grant_enumeration_is_total() {
         let r = DirectMemoryAccessRegion {
-            base: kani::any(),
+            base: PhysicalMemoryAddress::new(kani::any()),
             size: kani::any(),
             writable: kani::any(),
         };
@@ -144,24 +149,27 @@ mod verification {
     #[kani::proof]
     fn an_enumerated_page_lies_inside_the_grant() {
         let r = DirectMemoryAccessRegion {
-            base: kani::any(),
+            base: PhysicalMemoryAddress::new(kani::any()),
             size: kani::any(),
             writable: kani::any(),
         };
         let i: u64 = kani::any();
         if let Ok(pages) = grant_pages(r) {
             kani::assume(i < pages);
-            let page = grant_page(r, i).expect("a page index below the count always resolves");
+            let page = grant_page(r, i)
+                .expect("a page index below the count always resolves")
+                .get();
             assert!(
                 page.is_multiple_of(PAGE_SIZE),
                 "an unaligned page was mapped"
             );
-            assert!(page >= r.base, "a page below the grant was mapped");
+            assert!(page >= r.base.get(), "a page below the grant was mapped");
             let end = page
                 .checked_add(PAGE_SIZE)
                 .expect("an enumerated page cannot end past u64");
             let limit = r
                 .base
+                .get()
                 .checked_add(r.size)
                 .expect("an accepted grant has an end");
             assert!(end <= limit, "a page past the end of the grant was mapped");
@@ -179,7 +187,7 @@ mod verification {
     #[kani::proof]
     fn a_page_index_below_the_count_always_resolves() {
         let r = DirectMemoryAccessRegion {
-            base: kani::any(),
+            base: PhysicalMemoryAddress::new(kani::any()),
             size: kani::any(),
             writable: kani::any(),
         };
@@ -203,14 +211,14 @@ mod verification {
     #[kani::proof]
     fn every_whole_page_of_the_grant_is_enumerated() {
         let r = DirectMemoryAccessRegion {
-            base: kani::any(),
+            base: PhysicalMemoryAddress::new(kani::any()),
             size: kani::any(),
             writable: kani::any(),
         };
         let iova: u64 = kani::any();
         if let Ok(pages) = grant_pages(r) {
             kani::assume(iova.is_multiple_of(PAGE_SIZE));
-            kani::assume(iova >= r.base);
+            kani::assume(iova >= r.base.get());
             let Some(end) = iova.checked_add(PAGE_SIZE) else {
                 return;
             };
@@ -218,13 +226,13 @@ mod verification {
                 .base
                 .checked_add(r.size)
                 .expect("an accepted grant has an end");
-            kani::assume(end <= limit);
+            kani::assume(end <= limit.get());
 
-            let i = (iova - r.base) / PAGE_SIZE;
+            let i = (iova - r.base.get()) / PAGE_SIZE;
             assert!(i < pages, "a granted page has no index in the enumeration");
             assert_eq!(
                 grant_page(r, i),
-                Some(iova),
+                Some(PhysicalMemoryAddress::new(iova)),
                 "a granted page is not the page its own index enumerates",
             );
 
@@ -250,7 +258,7 @@ mod verification {
     #[kani::proof]
     fn the_enumeration_is_injective() {
         let r = DirectMemoryAccessRegion {
-            base: kani::any(),
+            base: PhysicalMemoryAddress::new(kani::any()),
             size: kani::any(),
             writable: kani::any(),
         };
@@ -282,7 +290,7 @@ mod verification {
     #[kani::proof]
     fn a_grant_the_domain_cannot_express_is_refused() {
         let r = DirectMemoryAccessRegion {
-            base: kani::any(),
+            base: PhysicalMemoryAddress::new(kani::any()),
             size: kani::any(),
             writable: kani::any(),
         };
@@ -308,6 +316,10 @@ mod tests {
     // every format can express, and the host frames sit behind `physical_to_pointer`. A host allocator's
     // addresses need not lie in the low half (on aarch64 Linux they do not), and
     // `build_identity_domain` rightly refuses those with `MapError::WrongHalf`.
+
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
 
     /// Where the synthetic pool starts. Low half, page-aligned, and far below Sv39's 2^38 ceiling.
     const POOL_BASE: u64 = 0x0100_0000;
@@ -340,7 +352,11 @@ mod tests {
     struct FramePool;
 
     /// A [`Mapper`] that allocates nothing, over this module's synthetic physical memory.
-    type Walker<F> = Mapper<fn() -> Option<u64>, fn(u64) -> *mut PageTable, F>;
+    type Walker<F> = Mapper<
+        fn() -> Option<PhysicalMemoryAddress>,
+        fn(PhysicalMemoryAddress) -> *mut PageTable,
+        F,
+    >;
 
     impl FramePool {
         /// Open the thread's pool. Panics if one is already open on this thread; see the type's
@@ -354,7 +370,7 @@ mod tests {
         }
 
         /// Back the synthetic physical address `physical_address` with a real zeroed host frame.
-        fn frame_at(&self, physical_address: u64) -> u64 {
+        fn frame_at(&self, physical_address: u64) -> PhysicalMemoryAddress {
             assert!(
                 physical_address.is_multiple_of(PAGE_SIZE),
                 "a synthetic PA must be page-aligned"
@@ -363,19 +379,22 @@ mod tests {
             let p = unsafe { alloc_zeroed(frame_layout()) };
             assert!(!p.is_null());
             PHYS.with(|m| m.borrow_mut().push((physical_address, p)));
-            physical_address
+            physical(physical_address)
         }
 
         /// The next frame from the sequential pool: for roots and page tables, where the address does
         /// not matter as long as it is legal and distinct.
-        fn frame(&self) -> u64 {
+        fn frame(&self) -> PhysicalMemoryAddress {
             let n = PHYS.with(|m| m.borrow().len()) as u64;
             self.frame_at(POOL_BASE + n * PAGE_SIZE)
         }
 
         /// [`build_identity_domain`] over `regions` into a fresh root, every table from this pool,
         /// and the root back. The one place these tests argue the build's contract.
-        fn build_domain<F: PageFormat>(&self, regions: &[DirectMemoryAccessRegion]) -> u64 {
+        fn build_domain<F: PageFormat>(
+            &self,
+            regions: &[DirectMemoryAccessRegion],
+        ) -> PhysicalMemoryAddress {
             let root = self.frame();
             // SAFETY: `root` and every table the build asks for are zeroed, page-aligned host
             // frames this pool just allocated and still holds; `physical_to_pointer` returns the host pointer of
@@ -394,7 +413,7 @@ mod tests {
 
         /// A walker over the domain at `root`, which allocates nothing, for `translate`. The one
         /// place these tests argue `Mapper::new`'s contract.
-        fn walker<F: PageFormat>(&self, root: u64) -> Walker<F> {
+        fn walker<F: PageFormat>(&self, root: PhysicalMemoryAddress) -> Walker<F> {
             // SAFETY: `root` is a page-aligned frame of this pool, zeroed when the pool made it and
             // written since only by a build, and `physical_to_pointer` reaches every frame the pool holds.
             // It panics on any other address, so a walker kept past the pool fails loudly.
@@ -417,13 +436,18 @@ mod tests {
     /// Resolve a synthetic PA to the host frame behind it. Panics on an unregistered address, which
     /// would mean the walker followed a pointer nothing ever allocated: a loud test bug beats a
     /// segfault.
-    fn physical_to_pointer(physical_address: u64) -> *mut PageTable {
+    fn physical_to_pointer(physical_address: PhysicalMemoryAddress) -> *mut PageTable {
         PHYS.with(|m| {
             m.borrow()
                 .iter()
-                .find(|(p, _)| *p == physical_address)
+                .find(|(p, _)| *p == physical_address.get())
                 .map(|(_, host)| host.cast::<PageTable>())
-                .unwrap_or_else(|| panic!("no host frame backs synthetic PA {physical_address:#x}"))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "no host frame backs synthetic PA {:#x}",
+                        physical_address.get()
+                    )
+                })
         })
     }
 
@@ -444,12 +468,12 @@ mod tests {
 
         let m = pool.walker::<F>(root);
         assert_eq!(
-            m.translate(base),
+            m.translate(base.get()),
             Some((base, Flags::user_data())),
             "an in-region IOVA did not translate to its own PA",
         );
         assert_eq!(
-            m.translate(base + PAGE_SIZE),
+            m.translate(base.get() + PAGE_SIZE),
             None,
             "a page past the region translated: the device is not confined",
         );
@@ -483,12 +507,12 @@ mod tests {
         let root = pool.build_domain::<AmdVi>(&regions);
         let m = pool.walker::<AmdVi>(root);
         let (physical_address, flags) = m
-            .translate(base)
+            .translate(base.get())
             .expect("an in-region IOVA did not translate");
         assert_eq!(physical_address, base);
         assert!(flags.is_writable());
         assert_eq!(
-            m.translate(base + PAGE_SIZE),
+            m.translate(base.get() + PAGE_SIZE),
             None,
             "a page past the region translated"
         );
@@ -516,13 +540,17 @@ mod tests {
         ];
         let root = pool.build_domain::<F>(&regions);
         let m = pool.walker::<F>(root);
-        let (physical_address, flags) = m.translate(ro).expect("the read-only region did not map");
+        let (physical_address, flags) = m
+            .translate(ro.get())
+            .expect("the read-only region did not map");
         assert_eq!(physical_address, ro);
         assert!(
             !flags.is_writable(),
             "a region granted read-only is writable to the device"
         );
-        let (_, flags) = m.translate(rw).expect("the writable region did not map");
+        let (_, flags) = m
+            .translate(rw.get())
+            .expect("the writable region did not map");
         assert!(flags.is_writable(), "a writable region lost write");
     }
 
@@ -549,14 +577,14 @@ mod tests {
         }];
         let root = pool.build_domain::<Aarch64>(&regions);
         let m = pool.walker::<Aarch64>(root);
-        assert_eq!(m.translate(base), Some((base, Flags::user_data())));
+        assert_eq!(m.translate(base.get()), Some((base, Flags::user_data())));
         assert_eq!(
-            m.translate(base + PAGE_SIZE),
-            Some((base + PAGE_SIZE, Flags::user_data())),
+            m.translate(base.get() + PAGE_SIZE),
+            Some((physical(base.get() + PAGE_SIZE), Flags::user_data())),
             "the grant's second whole page is missing: an honest driver is starved",
         );
         assert_eq!(
-            m.translate(base + 2 * PAGE_SIZE),
+            m.translate(base.get() + 2 * PAGE_SIZE),
             None,
             "the trailing half page was mapped whole: the device reaches past its grant",
         );
@@ -586,13 +614,13 @@ mod tests {
         ];
         let root = pool.build_domain::<Sv39>(&regions);
         let m = pool.walker::<Sv39>(root);
-        assert!(m.translate(a).is_some(), "region A did not map");
-        assert!(m.translate(b).is_some(), "region B did not map");
+        assert!(m.translate(a.get()).is_some(), "region A did not map");
+        assert!(m.translate(b.get()).is_some(), "region B did not map");
         // A frame the domain was never given: unmapped, so the device faults on it. In the gap
         // between A and B, which is the strongest place to ask.
         let c = pool.frame_at(0x2800_0000);
         assert_eq!(
-            m.translate(c),
+            m.translate(c.get()),
             None,
             "an ungranted frame translated: the domain leaks",
         );

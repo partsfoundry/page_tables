@@ -1,6 +1,8 @@
 //! **Host attacks on the geometry gates**: the split-edge sweep the per-format tests do not
 //! shape, and the cross-format W^X sweep over every public constructor.
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use super::*;
 
 /// **The user-virtual_address gate is exact at every format's own split, from both sides.**
@@ -82,7 +84,7 @@ fn no_leaf_of_any_format_is_both_writable_and_executable() {
             Flags::user_device(),
             Flags::user_write_combining(),
         ] {
-            let leaf = F::leaf_entry(0x10_0000, flags);
+            let leaf = F::leaf_entry(PhysicalMemoryAddress::new(0x10_0000), flags);
             let decoded = F::leaf_flags(leaf);
             assert!(
                 !(decoded.is_writable()

@@ -1,4 +1,10 @@
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use super::*;
+
+const fn physical(value: u64) -> PhysicalMemoryAddress {
+    PhysicalMemoryAddress::new(value)
+}
 
 /// **The gate is a conjunction.** The aligned high-half address is the case that tells `&&`
 /// from `||`: it passes the alignment test, so an or-gate would admit a kernel address to a
@@ -33,14 +39,14 @@ fn a_leaf_fits_only_when_both_virtual_and_physical_addresses_are_aligned_to_it()
     assert_eq!(
         PageSize::largest_fitting(
             virtual_address,
-            physical_address,
+            physical(physical_address),
             4 * two,
             PageSize::OneGibibyte
         ),
         PageSize::FourKibibytes
     );
     assert_eq!(
-        PageSize::largest_fitting(two, two, 4 * two, PageSize::OneGibibyte),
+        PageSize::largest_fitting(two, physical(two), 4 * two, PageSize::OneGibibyte),
         PageSize::TwoMebibytes
     );
 }
@@ -65,9 +71,14 @@ fn the_mapper_reports_the_root_it_was_built_on() {
     // SAFETY: nothing here walks the tables; new() stores its arguments and root() reads one
     // back, so the inert closures are never called.
     let m = unsafe {
-        Mapper::<_, _, Aarch64>::new(0x8_2000, Half::Low, || None, |_| core::ptr::null_mut())
+        Mapper::<_, _, Aarch64>::new(
+            physical(0x8_2000),
+            Half::Low,
+            || None,
+            |_| core::ptr::null_mut(),
+        )
     };
-    assert_eq!(m.root(), 0x8_2000);
+    assert_eq!(m.root().get(), 0x8_2000);
 }
 
 /// **The user layout's split shifts are this crate's.** `moho_abi::layout` places every user

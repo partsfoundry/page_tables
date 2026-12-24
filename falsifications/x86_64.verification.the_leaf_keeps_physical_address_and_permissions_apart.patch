@@ -17,15 +17,16 @@ The same rewrite added the address-field assertion, which catches the encoder an
 decoder moving together; `sv39.verification.the_leaf_keeps_physical_address_and_permissions_apart.patch`
 records that half.
 
-Region: 1 src/x86_64.rs Ia32e::leaf_entry sha256:00df73b076fe6f65a88d133945627aa557d1b6cf169ee8d4e00d69a2fce42686
+Region: 1 src/x86_64.rs Ia32e::leaf_entry sha256:30355c3d4f769451147ef69f2f94062bfbb5a4a5455cc9776f9746c0c73e8d37
 
 diff --git a/src/x86_64.rs b/src/x86_64.rs
+index ec977be..d69ac52 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -176,7 +176,7 @@
-     }
+@@ -180,7 +180,7 @@
  
-     fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+     fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+         let physical_address = physical_address.get();
 -        (physical_address & PHYSICAL_ADDRESS_MASK) | P | Self::attributes(flags)
 +        (physical_address & PHYSICAL_ADDRESS_MASK) | Self::attributes(flags)
      }

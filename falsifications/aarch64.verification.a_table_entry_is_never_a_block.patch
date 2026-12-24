@@ -14,12 +14,13 @@ because `is_block` on this format is exactly `entry & TABLE_OR_PAGE == 0`.
 Note that the same bit at L3 means PAGE, which is why this one bit carries two names in the
 source; the harness pins the meaning that matters above the leaf.
 
-Region: 1 src/aarch64.rs Aarch64::table_entry sha256:ea808af7753142579bfc6e8a9b94fc4e9128babf27ba8bef99733a72a9119829
+Region: 1 src/aarch64.rs Aarch64::table_entry sha256:b523d7ee54613a6f5026cc14e6cc5ec2358c71f2428602a21c25514df469da42
 
 diff --git a/src/aarch64.rs b/src/aarch64.rs
+index 7912e79..fa6e941 100644
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -165,7 +165,7 @@
+@@ -168,7 +168,7 @@
          // A table descriptor: address plus valid/table bits, no attributes. Permissions on an
          // intermediate table would be an additional restriction on everything beneath it; we want
          // the leaf to be the single source of truth.
@@ -27,4 +28,4 @@ diff --git a/src/aarch64.rs b/src/aarch64.rs
 +        (physical_address & PHYSICAL_ADDRESS_MASK) | VALID
      }
  
-     fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+     fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {

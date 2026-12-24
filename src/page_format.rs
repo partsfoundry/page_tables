@@ -1,6 +1,8 @@
 //! **The seam between the shared walk and a hardware page-table format**, the address-space
 //! halves it splits on, and the user virtual-address gate built from them.
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use super::*;
 
 /// Which half of the address space a set of tables serves: the low half (user) or the high half
@@ -85,7 +87,7 @@ pub trait PageFormat {
     fn is_present(entry: u64) -> bool;
 
     /// The physical address a table-pointer or leaf entry refers to.
-    fn entry_physical_address(entry: u64) -> u64;
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress;
 
     /// Encode an intermediate entry pointing at `physical_address` (a next-level table). No permissions: a leaf
     /// is the single source of truth for access rights, so intermediate entries carry none.
@@ -95,10 +97,10 @@ pub trait PageFormat {
     /// Only AMD-Vi reads it: its `NextLevel` field must name the level of the table it points at,
     /// and a wrong value is a skipped level. Required, for the reason
     /// [`block_entry`](Self::block_entry) gives.
-    fn table_entry(physical_address: u64, level: usize) -> u64;
+    fn table_entry(physical_address: PhysicalMemoryAddress, level: usize) -> u64;
 
     /// Encode a leaf entry mapping physical `physical_address` with `flags`.
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64;
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64;
 
     /// Decode a leaf entry's permission/attribute bits back into portable [`Flags`]. Works on a
     /// block as well as a page: every format keeps its permission bits in the same positions at
@@ -112,7 +114,11 @@ pub trait PageFormat {
     /// Given [`PageSize::FourKibibytes`] this is [`leaf_entry`](Self::leaf_entry). Required, with no
     /// default: `None` would let a new format silently decline blocks, and reusing `leaf_entry`
     /// would write a table pointer on aarch64 (`0b11` at L2 is a table; a block is `0b01`).
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64>;
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64>;
 
     /// **Is this present entry, found above the bottom level, a block rather than a table
     /// pointer?** Only ever asked of an entry above the bottom level: at the bottom every present

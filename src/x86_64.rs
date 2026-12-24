@@ -9,6 +9,8 @@
 //! └──────────┴──────────┴──────────┴──────────┴────────────┘
 //! ```
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use crate::{
     ACCESS_DEVICE, ACCESS_GLOBAL, ACCESS_KERNEL_EXEC, ACCESS_USER, ACCESS_USER_EXEC, ACCESS_WRITE,
     ACCESS_WRITE_COMBINE, Flags, PageFormat, PageSize,
@@ -165,17 +167,19 @@ impl PageFormat for Ia32e {
         entry & P != 0
     }
 
-    fn entry_physical_address(entry: u64) -> u64 {
-        entry & PHYSICAL_ADDRESS_MASK
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(entry & PHYSICAL_ADDRESS_MASK)
     }
 
-    fn table_entry(physical_address: u64, _level: usize) -> u64 {
+    fn table_entry(physical_address: PhysicalMemoryAddress, _level: usize) -> u64 {
+        let physical_address = physical_address.get();
         // Maximally permissive, because x86 ANDs the levels together and the leaf must be able to
         // grant anything.
         (physical_address & PHYSICAL_ADDRESS_MASK) | P | RW | USER_SUPERVISOR
     }
 
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+        let physical_address = physical_address.get();
         (physical_address & PHYSICAL_ADDRESS_MASK) | P | Self::attributes(flags)
     }
 
@@ -216,11 +220,15 @@ impl PageFormat for Ia32e {
     /// A 1 GiB leaf is usable only where `CPUID` leaf 0x80000001 reports `Page1GB` (`EDX` bit 26).
     /// This crate cannot ask, so the caller passes the largest size it has checked for
     /// ([`Mapper::map_span`](crate::Mapper::map_span)).
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64> {
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64> {
         match size {
             PageSize::FourKibibytes => Some(Self::leaf_entry(physical_address, flags)),
             PageSize::TwoMebibytes | PageSize::OneGibibyte => Some(
-                (physical_address & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
+                (physical_address.get() & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
                     | P
                     | PS
                     | Self::attributes(flags),
@@ -288,14 +296,15 @@ impl PageFormat for Vtd {
         entry & (VTD_R | VTD_W) != 0
     }
 
-    fn entry_physical_address(entry: u64) -> u64 {
-        entry & VTD_PHYSICAL_ADDRESS_MASK
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(entry & VTD_PHYSICAL_ADDRESS_MASK)
     }
 
     /// Both bits set: VT-d ANDs permissions down the walk exactly as the CPU's own tables do (an
     /// intermediate entry's `R`/`W` gate every leaf beneath it), so an intermediate must grant
     /// everything and let the leaf decide, the same reasoning `Ia32e::table_entry` documents.
-    fn table_entry(physical_address: u64, _level: usize) -> u64 {
+    fn table_entry(physical_address: PhysicalMemoryAddress, _level: usize) -> u64 {
+        let physical_address = physical_address.get();
         (physical_address & VTD_PHYSICAL_ADDRESS_MASK) | VTD_R | VTD_W
     }
 
@@ -303,7 +312,8 @@ impl PageFormat for Vtd {
     /// follows `flags.is_writable()`. Nothing else: see this type's own doc for why `USER_SUPERVISOR` and `XD`
     /// would be reserved-bit violations here rather than the extra permissiveness they are on the
     /// CPU's own format.
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+        let physical_address = physical_address.get();
         let mut bits = VTD_R;
         if flags.is_writable() {
             bits |= VTD_W;
@@ -324,7 +334,11 @@ impl PageFormat for Vtd {
     /// walks them is `CAP_REG.SLLPS`'s answer, which this crate cannot read and the driver does not
     /// check; and bit 7 is outside `VTD_PERMITTED_BITS`, in the reserved range, for exactly that reason.
     /// A DMA domain is a few granted pages, not a direct map, so there is nothing to win yet.
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64> {
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64> {
         match size {
             PageSize::FourKibibytes => Some(Self::leaf_entry(physical_address, flags)),
             PageSize::TwoMebibytes | PageSize::OneGibibyte => None,
@@ -409,13 +423,14 @@ impl PageFormat for AmdVi {
         entry & AMD_VI_PRESENT != 0
     }
 
-    fn entry_physical_address(entry: u64) -> u64 {
-        entry & AMD_VI_PHYSICAL_ADDRESS_MASK
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(entry & AMD_VI_PHYSICAL_ADDRESS_MASK)
     }
 
     /// A directory entry at walk level `level`, naming the AMD level of the table at `physical_address`
     /// (`LEVELS - 1 - level`), granting read and write so the leaf decides.
-    fn table_entry(physical_address: u64, level: usize) -> u64 {
+    fn table_entry(physical_address: PhysicalMemoryAddress, level: usize) -> u64 {
+        let physical_address = physical_address.get();
         let next = (Self::LEVELS - 1 - level) as u64;
         (physical_address & AMD_VI_PHYSICAL_ADDRESS_MASK)
             | AMD_VI_PRESENT
@@ -427,7 +442,8 @@ impl PageFormat for AmdVi {
     /// A 4 KiB leaf: present, `NextLevel` 0, force coherent, readable, and writable when `flags`
     /// says so. A device has no privilege level and no execute permission in this mode, so `USER_SUPERVISOR`
     /// and `XD` have nowhere to go, exactly as on [`Vtd`].
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+        let physical_address = physical_address.get();
         let mut bits = AMD_VI_PRESENT | AMD_VI_FC | AMD_VI_IR;
         if flags.is_writable() {
             bits |= AMD_VI_IW;
@@ -446,7 +462,11 @@ impl PageFormat for AmdVi {
     /// **Pages only**, the same call [`Vtd`] makes and for the same reason: a DMA domain is a few
     /// granted pages. AMD-Vi could say 2 MiB with a level-2 entry whose `NextLevel` is 0; nothing
     /// here needs it yet.
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64> {
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64> {
         match size {
             PageSize::FourKibibytes => Some(Self::leaf_entry(physical_address, flags)),
             PageSize::TwoMebibytes | PageSize::OneGibibyte => None,
@@ -513,7 +533,8 @@ impl AmdVi {
     /// different table.
     ///
     /// Name: ratified 2026-11-20 (UTC).
-    pub const fn device_table_entry(root: u64, domain: u16) -> Option<[u64; 4]> {
+    pub const fn device_table_entry(root: PhysicalMemoryAddress, domain: u16) -> Option<[u64; 4]> {
+        let root = root.get();
         if root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
             return None;
         }
@@ -531,7 +552,8 @@ impl AmdVi {
     /// [`device_table_entry`](Self::device_table_entry).
     ///
     /// Name: ratified 2026-11-20 (UTC).
-    pub const fn blocked_device_table_entry(empty_root: u64) -> Option<[u64; 4]> {
+    pub const fn blocked_device_table_entry(empty_root: PhysicalMemoryAddress) -> Option<[u64; 4]> {
+        let empty_root = empty_root.get();
         if empty_root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
             return None;
         }
@@ -543,27 +565,39 @@ impl AmdVi {
 mod tests {
     use super::*;
 
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
+
     /// **The two device table entries, spelled against Table 7**: the host-speed twin of
     /// `no_amd_vi_device_table_entry_sets_a_reserved_bit`, over the roots where a mask goes wrong
     /// (the top and bottom of the field, one bit past each end, an unaligned one).
     #[test]
     fn the_amd_vi_device_table_entries_are_what_table_7_says() {
         assert_eq!(
-            AmdVi::device_table_entry(0x1234_5000, 7),
+            AmdVi::device_table_entry(physical(0x1234_5000), 7),
             Some([0x6000_0000_1234_5803, 7, 0, 0])
         );
         assert_eq!(
-            AmdVi::blocked_device_table_entry(0x9000),
+            AmdVi::blocked_device_table_entry(physical(0x9000)),
             Some([0x0000_0000_0000_9803, 0, 0, 0])
         );
         for root in [0x1000, 0x000f_ffff_ffff_f000] {
-            let e = AmdVi::device_table_entry(root, 0xffff).unwrap();
+            let e = AmdVi::device_table_entry(physical(root), 0xffff).unwrap();
             assert_eq!(e[0] & !AMD_VI_DTE_PERMITTED_BITS, 0);
             assert_eq!(e[0] & 0x000f_ffff_ffff_f000, root);
         }
         for root in [0x0010_0000_0000_0000, 0x1234_5800, u64::MAX] {
-            assert_eq!(AmdVi::device_table_entry(root, 1), None, "{root:#x}");
-            assert_eq!(AmdVi::blocked_device_table_entry(root), None, "{root:#x}");
+            assert_eq!(
+                AmdVi::device_table_entry(physical(root), 1),
+                None,
+                "{root:#x}"
+            );
+            assert_eq!(
+                AmdVi::blocked_device_table_entry(physical(root)),
+                None,
+                "{root:#x}"
+            );
         }
     }
 
@@ -576,7 +610,7 @@ mod tests {
             Flags::user_code(),
             Flags::user_data(),
         ] {
-            let leaf = Ia32e::leaf_entry(0x10_0000, flags);
+            let leaf = Ia32e::leaf_entry(physical(0x10_0000), flags);
             assert_ne!(leaf & P, 0, "not present: {flags:?}");
             assert_ne!(leaf & A, 0, "accessed bit not set: {flags:?}");
         }
@@ -586,8 +620,14 @@ mod tests {
     /// reaches the portable `Flags`, so the round-trip test below cannot see D go missing.
     #[test]
     fn a_writable_leaf_is_pre_dirtied() {
-        assert_ne!(Ia32e::leaf_entry(0x10_0000, Flags::kernel_data()) & D, 0);
-        assert_eq!(Ia32e::leaf_entry(0x10_0000, Flags::kernel_code()) & D, 0);
+        assert_ne!(
+            Ia32e::leaf_entry(physical(0x10_0000), Flags::kernel_data()) & D,
+            0
+        );
+        assert_eq!(
+            Ia32e::leaf_entry(physical(0x10_0000), Flags::kernel_code()) & D,
+            0
+        );
     }
 
     /// **Nothing writable is also executable.** W^X is a property of the portable `Flags`
@@ -605,7 +645,7 @@ mod tests {
             Flags::user_data(),
             Flags::user_device(),
         ] {
-            let leaf = Ia32e::leaf_entry(0x10_0000, flags);
+            let leaf = Ia32e::leaf_entry(physical(0x10_0000), flags);
             if leaf & XD == 0 {
                 assert_eq!(leaf & RW, 0, "writable and executable: {flags:?}");
             }
@@ -617,7 +657,7 @@ mod tests {
     /// three formats genuinely disagree, so it gets its own test rather than a comment.
     #[test]
     fn a_table_entry_grants_everything_and_leaves_the_leaf_to_decide() {
-        let e = Ia32e::table_entry(0x20_0000, 0);
+        let e = Ia32e::table_entry(physical(0x20_0000), 0);
         assert_ne!(e & P, 0);
         assert_ne!(
             e & RW,
@@ -634,7 +674,7 @@ mod tests {
             0,
             "an XD intermediate would veto an executable leaf"
         );
-        assert_eq!(Ia32e::entry_physical_address(e), 0x20_0000);
+        assert_eq!(Ia32e::entry_physical_address(e).get(), 0x20_0000);
     }
 
     /// **Every constructor round-trips through encode/decode**, including the two software bits
@@ -653,8 +693,8 @@ mod tests {
             Flags::write_combining(),
             Flags::user_write_combining(),
         ] {
-            let leaf = Ia32e::leaf_entry(0x10_0000, flags);
-            assert_eq!(Ia32e::entry_physical_address(leaf), 0x10_0000);
+            let leaf = Ia32e::leaf_entry(physical(0x10_0000), flags);
+            assert_eq!(Ia32e::entry_physical_address(leaf).get(), 0x10_0000);
             assert_eq!(
                 Ia32e::leaf_flags(leaf),
                 flags,
@@ -668,8 +708,8 @@ mod tests {
     /// apart the way it would need to.
     #[test]
     fn kernel_code_and_rodata_are_distinguished_by_the_software_bit() {
-        let code = Ia32e::leaf_entry(0x10_0000, Flags::kernel_code());
-        let rodata = Ia32e::leaf_entry(0x10_0000, Flags::kernel_read_only_data());
+        let code = Ia32e::leaf_entry(physical(0x10_0000), Flags::kernel_code());
+        let rodata = Ia32e::leaf_entry(physical(0x10_0000), Flags::kernel_read_only_data());
         assert_ne!(code & SW_KERNEL_EXEC, 0);
         assert_eq!(rodata & SW_KERNEL_EXEC, 0);
         assert_eq!(code & XD, 0, "kernel code must be executable");
@@ -681,7 +721,7 @@ mod tests {
     #[test]
     fn device_memory_is_uncacheable() {
         for flags in [Flags::device(), Flags::user_device()] {
-            let leaf = Ia32e::leaf_entry(0xfee0_0000, flags);
+            let leaf = Ia32e::leaf_entry(physical(0xfee0_0000), flags);
             assert_ne!(leaf & PCD, 0, "cacheable device page: {flags:?}");
             // PCD alone selects PAT entry 2, which is UC-, and an MTRR can weaken UC- to
             // write-combining. PWT with it selects entry 3, strong UC, which nothing overrides.
@@ -695,7 +735,7 @@ mod tests {
     /// entries this tree uses (0 for memory, 3 for devices) must be what they were at reset.
     #[test]
     fn a_write_combining_page_selects_the_entry_that_is_write_combining() {
-        let leaf = Ia32e::leaf_entry(0xd000_0000, Flags::write_combining());
+        let leaf = Ia32e::leaf_entry(physical(0xd000_0000), Flags::write_combining());
         let entry = (leaf & PWT != 0) as u64 | ((leaf & PCD != 0) as u64) << 1;
         assert_eq!(entry, 1, "PWT alone");
         let memory_type = |table: u64, entry: u64| (table >> (entry * 8)) & 0xff;
@@ -707,7 +747,7 @@ mod tests {
                 "entry {unchanged}"
             );
         }
-        let device = Ia32e::leaf_entry(0xd000_0000, Flags::device());
+        let device = Ia32e::leaf_entry(physical(0xd000_0000), Flags::device());
         assert_ne!(device & PCD, 0, "a register stays strong UC");
     }
 
@@ -737,7 +777,7 @@ mod tests {
                 0x00ff_ffff_ffff_f000,
                 0xffff_ffff_ffff_f000,
             ] {
-                let leaf = Vtd::leaf_entry(physical_address, flags);
+                let leaf = Vtd::leaf_entry(physical(physical_address), flags);
                 assert_eq!(
                     leaf & !VTD_PERMITTED_BITS,
                     0,
@@ -752,9 +792,9 @@ mod tests {
     /// expected back.
     #[test]
     fn a_vtd_leaf_is_present_and_writable_for_user_data() {
-        let leaf = Vtd::leaf_entry(0x10_0000, Flags::user_data());
+        let leaf = Vtd::leaf_entry(physical(0x10_0000), Flags::user_data());
         assert!(Vtd::is_present(leaf));
-        assert_eq!(Vtd::entry_physical_address(leaf), 0x10_0000);
+        assert_eq!(Vtd::entry_physical_address(leaf).get(), 0x10_0000);
         assert!(Vtd::leaf_flags(leaf).is_writable());
     }
 
@@ -763,7 +803,7 @@ mod tests {
     /// present/absent story.
     #[test]
     fn read_alone_is_present_but_not_writable_and_zero_is_absent() {
-        let ro = Vtd::leaf_entry(0x10_0000, Flags::kernel_read_only_data());
+        let ro = Vtd::leaf_entry(physical(0x10_0000), Flags::kernel_read_only_data());
         assert!(Vtd::is_present(ro));
         assert!(!Vtd::leaf_flags(ro).is_writable());
         assert!(!Vtd::is_present(0), "R and W both clear: not present");
@@ -774,9 +814,9 @@ mod tests {
     /// intermediate would veto a writable leaf beneath it.
     #[test]
     fn a_vtd_table_entry_grants_everything() {
-        let e = Vtd::table_entry(0x20_0000, 0);
+        let e = Vtd::table_entry(physical(0x20_0000), 0);
         assert_eq!(e & (VTD_R | VTD_W), VTD_R | VTD_W);
-        assert_eq!(Vtd::entry_physical_address(e), 0x20_0000);
+        assert_eq!(Vtd::entry_physical_address(e).get(), 0x20_0000);
         assert_eq!(
             e & !(VTD_PHYSICAL_ADDRESS_MASK | VTD_R | VTD_W),
             0,
@@ -801,7 +841,7 @@ mod tests {
             Flags::user_device(),
         ] {
             for physical_address in [0x10_0000, 0x00ff_ffff_ffff_f000, 0xffff_ffff_ffff_f000] {
-                let leaf = AmdVi::leaf_entry(physical_address, flags);
+                let leaf = AmdVi::leaf_entry(physical(physical_address), flags);
                 assert_eq!(
                     leaf & !AMD_VI_LEAF_PERMITTED_BITS,
                     0,
@@ -823,12 +863,12 @@ mod tests {
     fn an_amd_vi_directory_entry_names_the_next_level() {
         for (walk_level, next_level) in [(0usize, 3u64), (1, 2), (2, 1)] {
             for physical_address in [0x20_0000, 0xffff_ffff_ffff_f000] {
-                let e = AmdVi::table_entry(physical_address, walk_level);
+                let e = AmdVi::table_entry(physical(physical_address), walk_level);
                 assert_eq!((e >> 9) & 7, next_level, "walk level {walk_level}");
                 assert_eq!(e & !AMD_VI_DIRECTORY_PERMITTED_BITS, 0, "{e:#x}");
                 assert_eq!(e & (3 << 61), 3 << 61, "a directory grants read and write");
                 assert_eq!(
-                    AmdVi::entry_physical_address(e),
+                    AmdVi::entry_physical_address(e).get(),
                     physical_address & 0x000f_ffff_ffff_f000
                 );
                 assert!(AmdVi::is_present(e));
@@ -841,8 +881,8 @@ mod tests {
     /// a page translation entry met above the bottom (`NextLevel` 0 or 7) stops a walk.
     #[test]
     fn an_amd_vi_leaf_reads_back_and_pages_are_the_only_size() {
-        let rw = AmdVi::leaf_entry(0x10_0000, Flags::user_data());
-        let ro = AmdVi::leaf_entry(0x10_0000, Flags::kernel_read_only_data());
+        let rw = AmdVi::leaf_entry(physical(0x10_0000), Flags::user_data());
+        let ro = AmdVi::leaf_entry(physical(0x10_0000), Flags::kernel_read_only_data());
         assert!(AmdVi::leaf_flags(rw).is_writable());
         assert!(!AmdVi::leaf_flags(ro).is_writable());
         assert!(!AmdVi::is_present(0));
@@ -850,11 +890,11 @@ mod tests {
         assert!(AmdVi::is_block(1 | (7 << 9)));
         let data = Flags::user_data();
         assert_eq!(
-            AmdVi::block_entry(0x10_0000, data, PageSize::FourKibibytes),
+            AmdVi::block_entry(physical(0x10_0000), data, PageSize::FourKibibytes),
             Some(rw)
         );
         assert_eq!(
-            AmdVi::block_entry(0x20_0000, data, PageSize::TwoMebibytes),
+            AmdVi::block_entry(physical(0x20_0000), data, PageSize::TwoMebibytes),
             None
         );
     }
@@ -871,7 +911,7 @@ mod tests {
             Flags::user_read_only_data(),
         ] {
             assert_eq!(
-                Ia32e::leaf_flags(Ia32e::leaf_entry(0x10_0000, flags)),
+                Ia32e::leaf_flags(Ia32e::leaf_entry(physical(0x10_0000), flags)),
                 flags
             );
         }
@@ -884,16 +924,16 @@ mod tests {
     fn vtd_writes_pages_only_and_knows_a_superpage_when_it_sees_one() {
         let data = Flags::user_data();
         assert_eq!(
-            Vtd::block_entry(0x10_0000, data, PageSize::FourKibibytes),
-            Some(Vtd::leaf_entry(0x10_0000, data))
+            Vtd::block_entry(physical(0x10_0000), data, PageSize::FourKibibytes),
+            Some(Vtd::leaf_entry(physical(0x10_0000), data))
         );
         assert_eq!(
-            Vtd::block_entry(0x20_0000, data, PageSize::TwoMebibytes),
+            Vtd::block_entry(physical(0x20_0000), data, PageSize::TwoMebibytes),
             None
         );
         assert!(Vtd::is_block(VTD_R | (1 << 7)));
-        assert!(!Vtd::is_block(Vtd::leaf_entry(0x10_0000, data)));
-        assert!(!Vtd::is_block(Vtd::table_entry(0x10_0000, 0)));
+        assert!(!Vtd::is_block(Vtd::leaf_entry(physical(0x10_0000), data)));
+        assert!(!Vtd::is_block(Vtd::table_entry(physical(0x10_0000), 0)));
     }
 
     /// A leaf with no software kernel-exec bit is not kernel code, however its other bits sit. The
@@ -918,7 +958,7 @@ mod verification {
 
     /// Falsification: replayable `falsifications/x86_64.verification.no_amd_vi_device_table_entry_sets_a_reserved_bit.patch`
     /// **No AMD-Vi device table entry ever sets a reserved bit, and none loses its root**, over
-    /// every `u64` root and every domain id. The twin of `no_vtd_entry_ever_sets_a_reserved_bit`, and spelled the same
+    /// every root address and every domain id. The twin of `no_vtd_entry_ever_sets_a_reserved_bit`, and spelled the same
     /// way: every assertion is a literal from Table 7 rather than one of the constants the encoder
     /// is built from, so widening the root mask or moving a field fails here instead of moving the
     /// check with it. A refused root must be one the 51:12 field cannot hold; an accepted one must
@@ -930,7 +970,7 @@ mod verification {
         let domain: u16 = kani::any();
         let fits = root & !ROOT_BITS == 0;
 
-        match AmdVi::device_table_entry(root, domain) {
+        match AmdVi::device_table_entry(PhysicalMemoryAddress::new(root), domain) {
             None => assert!(!fits, "a root the field can hold was refused"),
             Some(e) => {
                 assert!(fits, "a root the field cannot hold was accepted");
@@ -947,7 +987,7 @@ mod verification {
                 assert_eq!((e[2], e[3]), (0, 0), "interrupt remapping or reserved bits");
             }
         }
-        match AmdVi::blocked_device_table_entry(root) {
+        match AmdVi::blocked_device_table_entry(PhysicalMemoryAddress::new(root)) {
             None => assert!(!fits, "a root the field can hold was refused"),
             Some(e) => {
                 assert!(fits, "a root the field cannot hold was accepted");
@@ -1043,7 +1083,7 @@ mod verification {
         kani::assume(i < all.len());
         let flags = all[i];
 
-        let leaf = Ia32e::leaf_entry(physical_address, flags);
+        let leaf = Ia32e::leaf_entry(PhysicalMemoryAddress::new(physical_address), flags);
         // The address field read out of the word as a literal, not through `entry_physical_address` or
         // `PHYSICAL_ADDRESS_MASK`: an encoder and its own decoder agree even when both shift wrong.
         assert_eq!(
@@ -1052,7 +1092,7 @@ mod verification {
             "the address left bits 12..52 of the entry"
         );
         assert_eq!(leaf & 1, 1, "a leaf must have the present bit set");
-        assert_eq!(Ia32e::entry_physical_address(leaf), physical_address);
+        assert_eq!(Ia32e::entry_physical_address(leaf).get(), physical_address);
         assert_eq!(Ia32e::leaf_flags(leaf), flags);
     }
 
@@ -1069,7 +1109,7 @@ mod verification {
         let i: usize = kani::any();
         kani::assume(i < all.len());
 
-        let leaf = Ia32e::leaf_entry(physical_address, all[i]);
+        let leaf = Ia32e::leaf_entry(PhysicalMemoryAddress::new(physical_address), all[i]);
         assert!(leaf & XD != 0 || leaf & RW == 0);
     }
 
@@ -1081,7 +1121,7 @@ mod verification {
     ///
     /// No assumption on `physical_address`: masking it down to the block's alignment and the 52-bit field is the
     /// encoder's job, and a stray bit below the alignment is a reserved-bit fault (bits 20:13 or
-    /// 29:13) or a different memory type (bit 12, `PAT`), so the claim is over every `u64`.
+    /// 29:13) or a different memory type (bit 12, `PAT`), so the claim is over every address.
     #[kani::proof]
     fn a_block_keeps_address_and_permissions_apart() {
         let physical_address: u64 = kani::any();
@@ -1096,7 +1136,7 @@ mod verification {
         kani::assume(i < all.len());
         let flags = all[i];
 
-        let block = Ia32e::block_entry(physical_address, flags, size)
+        let block = Ia32e::block_entry(PhysicalMemoryAddress::new(physical_address), flags, size)
             .expect("x86 encodes both block sizes");
         assert_eq!(
             block & physical_address_mask,
@@ -1124,7 +1164,10 @@ mod verification {
     #[kani::proof]
     fn a_table_entry_is_never_a_block() {
         let physical_address: u64 = kani::any();
-        assert!(!Ia32e::is_block(Ia32e::table_entry(physical_address, 0)));
+        assert!(!Ia32e::is_block(Ia32e::table_entry(
+            PhysicalMemoryAddress::new(physical_address),
+            0
+        )));
     }
 
     /// Falsification: replayable `falsifications/x86_64.verification.no_vtd_entry_ever_sets_a_reserved_bit.patch`
@@ -1148,7 +1191,7 @@ mod verification {
         let i: usize = kani::any();
         kani::assume(i < all.len());
 
-        let leaf = Vtd::leaf_entry(physical_address, all[i]);
+        let leaf = Vtd::leaf_entry(PhysicalMemoryAddress::new(physical_address), all[i]);
         assert_eq!(
             leaf & !VTD_PERMITTED_BITS,
             0,
@@ -1163,11 +1206,11 @@ mod verification {
             "the address left bits 12..52",
         );
         assert_eq!(
-            Vtd::entry_physical_address(leaf),
+            Vtd::entry_physical_address(leaf).get(),
             physical_address & PHYSICAL_ADDRESS_BITS
         );
 
-        let table = Vtd::table_entry(physical_address, 0);
+        let table = Vtd::table_entry(PhysicalMemoryAddress::new(physical_address), 0);
         assert_eq!(
             table & !VTD_PERMITTED_BITS,
             0,
@@ -1187,6 +1230,10 @@ mod verification {
 mod vtd_encoder_attacks {
     use super::*;
 
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
+
     /// **A hostile physical address cannot smuggle reserved bits into an entry.**
     ///
     /// The address is built with a payload in every bit the format reserves: the low nibble's
@@ -1205,14 +1252,14 @@ mod vtd_encoder_attacks {
         );
 
         for flags in [Flags::user_data(), Flags::kernel_read_only_data()] {
-            let leaf = Vtd::leaf_entry(physical_address, flags);
+            let leaf = Vtd::leaf_entry(physical(physical_address), flags);
             assert_eq!(
                 leaf & !VTD_PERMITTED_BITS,
                 0,
                 "a reserved bit survived the encode for {flags:?}: {leaf:#x}",
             );
             assert_eq!(
-                Vtd::entry_physical_address(leaf),
+                Vtd::entry_physical_address(leaf).get(),
                 physical_address & VTD_PHYSICAL_ADDRESS_MASK,
                 "the hostile payload reached entry_physical_address for {flags:?}",
             );

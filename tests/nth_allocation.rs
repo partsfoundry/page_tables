@@ -8,6 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
+use memory_address_kinds::PhysicalMemoryAddress;
 use page_tables::domain::build_identity_domain;
 use page_tables::{
     Aarch64, DirectMemoryAccessRegion, Flags, Half, Ia32e, MapError, Mapper, PAGE_SIZE, PageFormat,
@@ -16,6 +17,10 @@ use page_tables::{
 
 const TWO_MEBIBYTES: u64 = 2 << 20;
 const ONE_GIBIBYTE: u64 = 1 << 30;
+
+const fn physical(value: u64) -> PhysicalMemoryAddress {
+    PhysicalMemoryAddress::new(value)
+}
 
 /// The pretend frame allocator, failing on call `fail_at` (counted from 0) and on no other.
 ///
@@ -26,7 +31,7 @@ struct FailingPool {
     /// Every frame this pool owns, root included, for freeing.
     owned: RefCell<Vec<*mut PageTable>>,
     /// The frames the mapper was handed, in order. The root is not among them.
-    handed: RefCell<Vec<u64>>,
+    handed: RefCell<Vec<PhysicalMemoryAddress>>,
     calls: Cell<usize>,
     fail_at: Option<usize>,
 }
@@ -41,26 +46,31 @@ impl FailingPool {
         }
     }
 
-    fn frame(&self) -> u64 {
+    fn frame(&self) -> PhysicalMemoryAddress {
         let p = Box::into_raw(Box::new(PageTable::new()));
         self.owned.borrow_mut().push(p);
-        p.addr() as u64
+        physical(p.addr() as u64)
     }
 
     /// The frame this pool owns at `physical_address`, as the pointer `Box::into_raw` returned, so
     /// every write through it keeps its provenance and Miri has no integer-to-pointer cast to warn
     /// about. Panics on any other address: a walk into a frame nothing allocated is a loud test
     /// bug, not a segfault.
-    fn pointer(&self, physical_address: u64) -> *mut PageTable {
+    fn pointer(&self, physical_address: PhysicalMemoryAddress) -> *mut PageTable {
         self.owned
             .borrow()
             .iter()
             .copied()
-            .find(|p| p.addr() as u64 == physical_address)
-            .unwrap_or_else(|| panic!("no frame of this pool sits at {physical_address:#x}"))
+            .find(|p| p.addr() as u64 == physical_address.get())
+            .unwrap_or_else(|| {
+                panic!(
+                    "no frame of this pool sits at {:#x}",
+                    physical_address.get()
+                )
+            })
     }
 
-    fn alloc(&self) -> Option<u64> {
+    fn alloc(&self) -> Option<PhysicalMemoryAddress> {
         let n = self.calls.get();
         self.calls.set(n + 1);
         if Some(n) == self.fail_at {
@@ -74,8 +84,12 @@ impl FailingPool {
     #[allow(clippy::type_complexity)]
     fn mapper<F: PageFormat>(
         &self,
-        root: u64,
-    ) -> Mapper<impl FnMut() -> Option<u64> + '_, impl Fn(u64) -> *mut PageTable + '_, F> {
+        root: PhysicalMemoryAddress,
+    ) -> Mapper<
+        impl FnMut() -> Option<PhysicalMemoryAddress> + '_,
+        impl Fn(PhysicalMemoryAddress) -> *mut PageTable + '_,
+        F,
+    > {
         // SAFETY: `root` is fresh, zeroed and 4 KiB-aligned; `pointer` returns the pool's own
         // pointer to every frame it holds, right because these "physical" addresses are host
         // addresses.
@@ -110,7 +124,7 @@ struct Leaf {
 /// What the tables under `root` actually hold: every table frame reachable, every leaf, and how
 /// many reachable tables hold nothing at all (no leaf beneath them).
 struct Walk {
-    tables: BTreeSet<u64>,
+    tables: BTreeSet<PhysicalMemoryAddress>,
     leaves: Vec<Leaf>,
     empty_tables: usize,
 }
@@ -120,7 +134,7 @@ struct Walk {
 /// leaf, so empty tables can be counted.
 fn walk_table<F: PageFormat>(
     pool: &FailingPool,
-    table: u64,
+    table: PhysicalMemoryAddress,
     level: usize,
     base: u64,
     out: &mut Walk,
@@ -139,7 +153,7 @@ fn walk_table<F: PageFormat>(
             out.leaves.push(Leaf {
                 virtual_address,
                 bytes: span,
-                physical_address: F::entry_physical_address(entry) & !(span - 1),
+                physical_address: F::entry_physical_address(entry).get() & !(span - 1),
             });
             any = true;
         } else {
@@ -158,7 +172,7 @@ fn walk_table<F: PageFormat>(
     any
 }
 
-fn walk<F: PageFormat>(pool: &FailingPool, root: u64) -> Walk {
+fn walk<F: PageFormat>(pool: &FailingPool, root: PhysicalMemoryAddress) -> Walk {
     let mut w = Walk {
         tables: BTreeSet::new(),
         leaves: Vec::new(),
@@ -175,13 +189,13 @@ fn walk<F: PageFormat>(pool: &FailingPool, root: u64) -> Walk {
 fn check<F: PageFormat>(
     what: &str,
     n: usize,
-    root: u64,
+    root: PhysicalMemoryAddress,
     pool: &FailingPool,
     result: Result<(), MapError>,
     full: Option<&[Leaf]>,
 ) -> (bool, Walk) {
     let w = walk::<F>(pool, root);
-    let handed: BTreeSet<u64> = pool.handed.borrow().iter().copied().collect();
+    let handed: BTreeSet<PhysicalMemoryAddress> = pool.handed.borrow().iter().copied().collect();
     let mut expected = handed.clone();
     expected.insert(root);
 
@@ -228,7 +242,7 @@ fn check<F: PageFormat>(
 /// succeeds. Returns how many runs failed and how many empty tables the failures left in total.
 fn sweep<F: PageFormat>(
     what: &str,
-    run: impl Fn(u64, &FailingPool) -> Result<(), MapError>,
+    run: impl Fn(PhysicalMemoryAddress, &FailingPool) -> Result<(), MapError>,
 ) -> (usize, usize) {
     let full = {
         let pool = FailingPool::new(None);
@@ -270,7 +284,7 @@ fn a_failed_map_block_leaves_nothing<F: PageFormat>(sizes: &[PageSize]) {
         let (failures, _) = sweep::<F>(&format!("map_block({size:?})"), |root, pool| {
             pool.mapper::<F>(root).map_block(
                 virtual_address,
-                7 * ONE_GIBIBYTE,
+                physical(7 * ONE_GIBIBYTE),
                 size,
                 Flags::user_data(),
             )
@@ -297,8 +311,12 @@ fn a_failed_map_block_leaks_no_table() {
 fn a_failed_map_range_leaves_a_prefix<F: PageFormat>() {
     let virtual_address = ONE_GIBIBYTE - 2 * PAGE_SIZE;
     let (failures, _) = sweep::<F>("map_range", |root, pool| {
-        pool.mapper::<F>(root)
-            .map_range(virtual_address, 9 * ONE_GIBIBYTE, 4, Flags::user_data())
+        pool.mapper::<F>(root).map_range(
+            virtual_address,
+            physical(9 * ONE_GIBIBYTE),
+            4,
+            Flags::user_data(),
+        )
     });
     assert!(
         failures > F::LEVELS - 1,
@@ -323,7 +341,7 @@ fn a_failed_map_span_leaves_a_prefix<F: PageFormat>() {
     let (failures, _) = sweep::<F>("map_span", |root, pool| {
         pool.mapper::<F>(root).map_span(
             virtual_address,
-            virtual_address + 4 * ONE_GIBIBYTE,
+            physical(virtual_address + 4 * ONE_GIBIBYTE),
             len,
             Flags::user_data(),
             PageSize::OneGibibyte,
@@ -349,12 +367,12 @@ fn a_failed_map_span_maps_a_prefix() {
 fn a_failed_domain_build_leaves_a_prefix<F: PageFormat>() {
     let regions = [
         DirectMemoryAccessRegion {
-            base: ONE_GIBIBYTE - 2 * PAGE_SIZE,
+            base: physical(ONE_GIBIBYTE - 2 * PAGE_SIZE),
             size: 3 * PAGE_SIZE,
             writable: true,
         },
         DirectMemoryAccessRegion {
-            base: 3 * ONE_GIBIBYTE,
+            base: physical(3 * ONE_GIBIBYTE),
             size: 2 * PAGE_SIZE,
             writable: true,
         },

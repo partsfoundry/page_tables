@@ -13,17 +13,18 @@ Expected to fail: `assert!(!Ia32e::is_block(Ia32e::table_entry(physical_address,
 The `Vtd` format next door encodes its own tables separately and is unaffected, which is why
 this record names the `Ia32e` harness only.
 
-Region: 1 src/x86_64.rs Ia32e::table_entry sha256:135e3e7e0a768d0096ae66f9b0ff0454b5ca3e02487abbbd277c926d790e3343
+Region: 1 src/x86_64.rs Ia32e::table_entry sha256:a6b62fdb37ff808b930055cafc0c6d825f897c970c9f9f1bafaab6ce39cf3e6a
 
 diff --git a/src/x86_64.rs b/src/x86_64.rs
+index ec977be..4603794 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -172,7 +172,7 @@
-     fn table_entry(physical_address: u64, _level: usize) -> u64 {
+@@ -175,7 +175,7 @@
+         let physical_address = physical_address.get();
          // Maximally permissive, because x86 ANDs the levels together and the leaf must be able to
          // grant anything.
 -        (physical_address & PHYSICAL_ADDRESS_MASK) | P | RW | USER_SUPERVISOR
 +        (physical_address & PHYSICAL_ADDRESS_MASK) | P | RW | USER_SUPERVISOR | PS
      }
  
-     fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+     fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
