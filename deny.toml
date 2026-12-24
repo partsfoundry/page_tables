@@ -36,8 +36,9 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
 
-# Both organizations are allowed: this crate's two git dependencies are `memory_address_kinds`,
-# from `partsfoundry`, and the dev-dependency `moho_abi`, from `nifeos`. cargo-deny warns "no crate source fell under this organization"
-# until the first git dependency exists; the warning is expected and not a failure.
+# Both organizations are allowed: this crate's two git dependencies are `memory_address_kinds`, from
+# `partsfoundry`, and the dev-dependency `moho_abi`, from `nifeos`. cargo-deny warns "no crate
+# source fell under this organization" until the first git dependency exists; the warning is
+# expected and not a failure.
 [sources.allow-org]
 github = ["partsfoundry", "nifeos"]

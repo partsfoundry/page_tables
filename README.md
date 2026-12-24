@@ -10,13 +10,14 @@ variant, x86-64 Intel Architecture (IA) 32-bit extended (`IA-32e`), Virtualizati
 with its own encode and decode operations, while the walk that descends levels, allocates
 intermediate tables and writes a leaf lives once in `Mapper`. The crate is `no_std` and has one
 dependency, `memory_address_kinds`, whose `PhysicalMemoryAddress` is the type of every physical
-address here (its only dev-dependency is `moho_abi` for a cross-check test). Its `unsafe` code is
-confined to the raw table-pointer dereferences in `Mapper` and the `unsafe` entry points
-(`Mapper::new`, `build_identity_domain`, `assume_no_stale_entry`), each with its written safety
-contract. Host tests build real tables, and Kani proves the address
-arithmetic and these encodings for every input: the aarch64, Sv39 and IA-32e leaf, block and table
-entries, the VT-d leaf and table entries, and the AMD-Vi device table entry. No harness names
-`Sv39Mae` or the AMD-Vi leaf and directory entries yet.
+address here, and whose `VirtualCpuAddress` and `VirtualDeviceAddress` are the two kinds of virtual
+address a `Mapper` can take. The only dev-dependency is `moho_abi`, for a cross-check test. Its
+`unsafe` code is confined to the raw table-pointer dereferences in `Mapper` and the `unsafe` entry
+points (`Mapper::new`, `build_identity_domain`, `assume_no_stale_entry`), each with its written
+safety contract. Host tests build real tables, and Kani proves the address arithmetic and these
+encodings for every input: the aarch64, Sv39 and IA-32e leaf, block and table entries, the VT-d leaf
+and table entries, and the AMD-Vi device table entry. No harness names `Sv39Mae` or the AMD-Vi leaf
+and directory entries yet.
 
 ## What it does
 
@@ -38,7 +39,7 @@ and its address field holds a physical page number (PPN).
   writes leaves. `map` maps one page, `map_block` one block, `map_range` a run of pages and
   `map_span` a run with the largest fitting leaf at each step. `translate` walks the tables the way
   the hardware does, `unmap` clears one leaf, and `unlink_table` cuts an intermediate table out of
-  the walk.
+  the walk. A mapper is a CPU's unless its fourth type parameter is `VirtualDeviceAddress`.
 - `Flags` is the portable statement of what a mapping grants. Every constructor is a named
   combination, and `Flags::makes_writable_executable_pair` reports two mappings whose combination
   would make a frame writable through one and executable through the other. A format translates
@@ -48,9 +49,9 @@ and its address field holds a physical page number (PPN).
   translation. `unmap` and `unlink_table` return one, and the caller discharges it
   with `.flush(invalidate)` or with the `unsafe` `assume_no_stale_entry`.
 - `DirectMemoryAccessRegion` and `build_identity_domain` confine a device. An input/output memory
-  management unit (IOMMU) walks the CPU's own format, so a domain is a `Mapper` holding an identity
-  map in the low half over exactly the frames a device may reach. A device's direct memory access
-  (DMA) passes through these tables.
+  management unit (IOMMU) walks the CPU's own format, so a domain is a `Mapper` of
+  `VirtualDeviceAddress` holding an identity map in the low half over exactly the frames a device
+  may reach. A device's direct memory access (DMA) passes through these tables.
 - `Mapper::next_mapped` finds the first mapped page at or above a virtual address within a read
   budget. It is the bound a listing needs to hold a lock for a fixed amount of work.
 - `PageTable` is one aligned table of 512 entries. `Half` names the low and high halves, and
@@ -69,7 +70,7 @@ physical address, and the `unsafe` block states that contract.
 ```rust
 use std::cell::RefCell;
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::{Aarch64, Flags, Half, Mapper, PageTable};
 
 // The caller's frames. A host allocation stands in for a physical frame, and keeping the boxes
@@ -92,17 +93,18 @@ let mut mapper: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> 
 
 // Map a user code page, then ask the tables what the hardware would.
 let frame_address = PhysicalMemoryAddress::new(0x8000_0000);
-mapper.map(0x40_0000, frame_address, Flags::user_code()).unwrap();
+let page_address = VirtualCpuAddress::new(0x40_0000);
+mapper.map(page_address, frame_address, Flags::user_code()).unwrap();
 assert_eq!(
-    mapper.translate(0x40_0000),
+    mapper.translate(page_address),
     Some((frame_address, Flags::user_code())),
 );
 
 // unmap hands back the frame and an obligation the type system will not let you drop.
-let (frame, flush) = mapper.unmap(0x40_0000).unwrap();
+let (frame, flush) = mapper.unmap(page_address).unwrap();
 assert_eq!(frame.get(), 0x8000_0000);
-flush.flush(|virtual_address| assert_eq!(virtual_address, 0x40_0000));
-assert_eq!(mapper.translate(0x40_0000), None);
+flush.flush(|virtual_address| assert_eq!(virtual_address, page_address));
+assert_eq!(mapper.translate(page_address), None);
 ```
 
 ## What is proven
@@ -138,10 +140,11 @@ page_tables = { git = "https://github.com/partsfoundry/page_tables", rev = "<ful
 memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
 ```
 
-The second line gives the type of the physical addresses that `page_tables` takes and returns. Name
-it by `rev`, with the commit that `Cargo.toml` names at the `page_tables` commit you pin. Another
-commit, or the same one named by its tag, gives a different `PhysicalMemoryAddress` type that does
-not match.
+The second line gives the types of the addresses that `page_tables` takes and returns:
+`PhysicalMemoryAddress`, `VirtualCpuAddress` and `VirtualDeviceAddress`. Name it by `rev`, with the
+commit that `Cargo.toml` names at the `page_tables` commit you pin. Another commit, or the same one
+named by its tag, gives different `PhysicalMemoryAddress`, `VirtualCpuAddress` and
+`VirtualDeviceAddress` types that do not match.
 
 Build its documentation with `cargo doc --no-deps`; the generated page is
 `target/doc/page_tables/index.html`.

@@ -10,6 +10,10 @@ sentence beside it.
   that a virtual address cannot take its place in `map`. A caller wraps with
   `PhysicalMemoryAddress::new` and unwraps with `get`. `WalkStep` no longer implements `Default`.
   The crate now depends on `memory_address_kinds`.
+- Every virtual address that `Mapper`, `TranslationLookasideBufferFlush` and `NextMapped` take or
+  answer has a type in place of a `u64`: `VirtualCpuAddress` by default, or `VirtualDeviceAddress`
+  for a device's domain, named as the last type parameter. `is_user_page_virtual_address` takes a
+  `VirtualCpuAddress`.
 
 ## BUGS
 
