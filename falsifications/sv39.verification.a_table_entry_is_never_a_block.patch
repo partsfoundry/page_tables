@@ -8,7 +8,8 @@ leaf whose physical address is the next table's. The privilege model makes this 
 looks on aarch64: the entry is `U`-clear, so the fault the hardware raises on a user access is
 not the one anybody expects to debug.
 
-Expected to fail: `assert!(!Sv39::is_block(Sv39::table_entry(physical_address, 0)))`, for every `physical_address`, since
+Expected to fail: `assert!(!Sv39::is_block(Sv39::table_entry(
+PhysicalMemoryAddress::new(physical_address), 0)))`, for every `physical_address`, since
 `is_block` here is `entry & (R | W | X) != 0`.
 
 **Stated where a reader of the encoder will look**: `table_entry`'s own comment already says the

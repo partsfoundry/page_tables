@@ -8,26 +8,28 @@ program naming a virtual address a few bytes inside a page. A mapping request at
 silently replace the first, and the arithmetic the walk does on an unaligned VA
 was never meant to see one.
 
-Expected to fail: `assert_eq!(crate::is_user_page_virtual_address::<Aarch64>(virtual_address), virtual_address & 0xfff == 0 && virtual_address
->> 48 == 0)`, on any low-half address that is not page-aligned. The second
+Expected to fail: `assert_eq!(crate::is_user_page_virtual_address::<Aarch64>(VirtualCpuAddress::new(virtual_address)),
+virtual_address & 0xfff == 0 && virtual_address >> 48 == 0)`,
+on any low-half address that is not page-aligned. The second
 assertion in the harness, `assert!(Aarch64::is_in_half(Half::Low, virtual_address) && !Aarch64::is_in_half(Half::High,
 virtual_address))`, still holds under this defect, because the half test is exactly what was
 kept.
 
 **The gate is shared and the proof is not**, which is the point of recording this
-three times. `is_user_page_virtual_address` is one generic function in `lib.rs`, and each ISA
-states the property itself, so this one defect is caught three
+three times. `is_user_page_virtual_address` is one generic function in `src/page_format.rs`,
+and each ISA states the property itself, so this one defect is caught three
 times over. The `sv39` and `x86_64` records break the same function in two other
 ways, so the three patches are not copies of each other.
 
-Region: 1 src/page_format.rs is_user_page_virtual_address sha256:22262c86ab2f87fc64b596647b5a2c390cab00a820bb80c14ceb876e49095580
+Region: 1 src/page_format.rs is_user_page_virtual_address sha256:25ea7bb45a215c56fcb5b905b042fbce7af979e94a16e4528e4d30aee8653a14
 
 diff --git a/src/page_format.rs b/src/page_format.rs
+index 17cfa18..b256b04 100644
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -45,7 +45,6 @@
- /// Name: ratified 2026-11-20 (UTC).
- pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: u64) -> bool {
+@@ -50,7 +50,6 @@
+ pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: VirtualCpuAddress) -> bool {
+     let virtual_address = virtual_address.get();
      F::is_in_half(Half::Low, virtual_address)
 -        && virtual_address.is_multiple_of(PAGE_SIZE)
          && virtual_address < F::LOW_HALF_MAPPING_END
