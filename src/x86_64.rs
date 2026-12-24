@@ -955,6 +955,7 @@ mod tests {
 mod verification {
     use super::*;
     use crate::{Half, PAGE_SIZE, PageSize};
+    use memory_address_kinds::VirtualCpuAddress;
 
     /// Falsification: replayable `falsifications/x86_64.verification.no_amd_vi_device_table_entry_sets_a_reserved_bit.patch`
     /// **No AMD-Vi device table entry ever sets a reserved bit, and none loses its root**, over
@@ -1060,10 +1061,10 @@ mod verification {
     fn the_user_virtual_address_gate_admits_only_the_aligned_low_half() {
         let virtual_address: u64 = kani::any();
         assert_eq!(
-            crate::is_user_page_virtual_address::<Ia32e>(virtual_address),
+            crate::is_user_page_virtual_address::<Ia32e>(VirtualCpuAddress::new(virtual_address)),
             virtual_address & 0xfff == 0 && virtual_address < 0x7fff_ffff_f000
         );
-        if crate::is_user_page_virtual_address::<Ia32e>(virtual_address) {
+        if crate::is_user_page_virtual_address::<Ia32e>(VirtualCpuAddress::new(virtual_address)) {
             assert!(
                 Ia32e::is_in_half(Half::Low, virtual_address)
                     && !Ia32e::is_in_half(Half::High, virtual_address)

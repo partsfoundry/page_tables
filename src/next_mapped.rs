@@ -8,7 +8,7 @@
 //! address it was given up to the one it names, and a later call resumes there. OpenBSD's
 //! `sysctl(KERN_PROC_VMMAP)` resumes the same way, from the start address the caller hands back.
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 
 use super::*;
 
@@ -16,12 +16,12 @@ use super::*;
 ///
 /// Name: provisional, minted 2026-12-10 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NextMapped {
+pub enum NextMapped<V = VirtualCpuAddress> {
     /// The first mapped page at or above the address: its page-aligned virtual address and the
     /// flags of the leaf that maps it. A page inside a block names the block's flags.
     Page {
         /// The page's virtual address.
-        virtual_address: u64,
+        virtual_address: V,
         /// The leaf's flags, decoded by the format.
         flags: Flags,
     },
@@ -29,7 +29,7 @@ pub enum NextMapped {
     /// is page-aligned and above the address given, so a walk that resumes there makes progress.
     Gap {
         /// Where the next call resumes.
-        resume: u64,
+        resume: V,
     },
     /// Nothing is mapped from the address given to the end of the low half that may be mapped
     /// ([`PageFormat::LOW_HALF_MAPPING_END`]).
@@ -49,7 +49,7 @@ pub(crate) fn next_mapped_in<F: PageFormat>(
     cursor: u64,
     budget: usize,
     mut read: impl FnMut(PhysicalMemoryAddress, usize) -> u64,
-) -> Result<NextMapped, MapError> {
+) -> Result<NextMapped<u64>, MapError> {
     // The end can lie one past the half itself (aarch64's is 2^48), so it is answered first.
     if cursor == F::LOW_HALF_MAPPING_END {
         return Ok(NextMapped::End);
@@ -105,23 +105,37 @@ pub(crate) fn next_mapped_in<F: PageFormat>(
 /// not need one, since the assertion in [`next_mapped_in`] names a format that outgrows it.
 const MAXIMUM_LEVELS: usize = 4;
 
-impl<A, P, F> Mapper<A, P, F>
+impl<A, P, F, V> Mapper<A, P, F, V>
 where
     A: FnMut() -> Option<PhysicalMemoryAddress>,
     P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
     F: PageFormat,
+    V: VirtualAddressKind,
 {
     #[doc = include_str!("next_mapped/next_mapped.md")]
     ///
     /// Name: provisional, minted 2026-12-10 (UTC).
-    pub fn next_mapped(&self, cursor: u64, budget: usize) -> Result<NextMapped, MapError> {
+    pub fn next_mapped(&self, cursor: V, budget: usize) -> Result<NextMapped<V>, MapError> {
         if self.half() != Half::Low {
             return Err(MapError::WrongHalf);
         }
-        next_mapped_in::<F>(self.root(), cursor, budget, |table, index| {
+        let found = next_mapped_in::<F>(self.root(), cursor.get(), budget, |table, index| {
             // SAFETY: `table` is the root or an address a present table entry named on the way
             // down, so a page-aligned table, per the type's contract.
             unsafe { (*(self.physical_to_pointer)(table)).entries[index] }
+        })?;
+        Ok(match found {
+            NextMapped::Page {
+                virtual_address,
+                flags,
+            } => NextMapped::Page {
+                virtual_address: V::new(virtual_address),
+                flags,
+            },
+            NextMapped::Gap { resume } => NextMapped::Gap {
+                resume: V::new(resume),
+            },
+            NextMapped::End => NextMapped::End,
         })
     }
 }
@@ -223,6 +237,10 @@ mod tests {
 
     use super::*;
 
+    const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
+        VirtualCpuAddress::new(value)
+    }
+
     const fn physical(value: u64) -> PhysicalMemoryAddress {
         PhysicalMemoryAddress::new(value)
     }
@@ -281,11 +299,12 @@ mod tests {
         let (mut cursor, mut pages, mut calls) = (0, Vec::new(), 0);
         loop {
             calls += 1;
-            match m.next_mapped(cursor, budget).unwrap() {
+            match m.next_mapped(virtual_cpu(cursor), budget).unwrap() {
                 NextMapped::Page {
                     virtual_address,
                     flags,
                 } => {
+                    let virtual_address = virtual_address.get();
                     assert!(virtual_address >= cursor, "a page below the cursor");
                     pages.push((virtual_address, flags));
                     // No test maps this many, so a walk that invents pages fails here and does
@@ -294,6 +313,7 @@ mod tests {
                     cursor = virtual_address + PAGE_SIZE;
                 }
                 NextMapped::Gap { resume } => {
+                    let resume = resume.get();
                     assert!(resume > cursor, "a gap that does not move on");
                     cursor = resume;
                 }
@@ -316,7 +336,7 @@ mod tests {
         // Mapped out of order, so an answer in rising order comes from the walk.
         for &(virtual_address, flags) in wanted.iter().rev() {
             m.map(
-                virtual_address,
+                virtual_cpu(virtual_address),
                 physical(0x8000_0000 + virtual_address % 0x1000_0000),
                 flags,
             )
@@ -343,24 +363,28 @@ mod tests {
     fn the_budget_counts_the_descent_and_never_falls_below_it() {
         let tables = Tables::new();
         let mut m = tables.mapper::<Aarch64>();
-        m.map(0x40_0000, physical(0x8000_0000), Flags::user_data())
-            .unwrap();
+        m.map(
+            virtual_cpu(0x40_0000),
+            physical(0x8000_0000),
+            Flags::user_data(),
+        )
+        .unwrap();
         for budget in [0, 1, 3, 4] {
             assert!(
                 matches!(
-                    m.next_mapped(0x40_0000, budget),
-                    Ok(NextMapped::Page {
-                        virtual_address: 0x40_0000,
-                        ..
-                    })
+                    m.next_mapped(virtual_cpu(0x40_0000), budget),
+                    Ok(NextMapped::Page { virtual_address, .. })
+                        if virtual_address == virtual_cpu(0x40_0000)
                 ),
                 "budget {budget}"
             );
         }
         // One page on, four reads find the next leaf slot empty and stop.
         assert_eq!(
-            m.next_mapped(0x40_1000, 4),
-            Ok(NextMapped::Gap { resume: 0x40_2000 })
+            m.next_mapped(virtual_cpu(0x40_1000), 4),
+            Ok(NextMapped::Gap {
+                resume: virtual_cpu(0x40_2000)
+            })
         );
     }
 
@@ -371,11 +395,19 @@ mod tests {
         let tables = Tables::new();
         let mut m = tables.mapper::<Sv39>();
         // Builds the tables down to the 2 MiB span holding 0x20_0000, then empties it.
-        m.map(0x20_0000, physical(0x8000_0000), Flags::user_data())
-            .unwrap();
-        m.unmap(0x20_0000).unwrap().1.flush(|_| {});
-        m.map(0x40_0000, physical(0x8000_0000), Flags::user_data())
-            .unwrap();
+        m.map(
+            virtual_cpu(0x20_0000),
+            physical(0x8000_0000),
+            Flags::user_data(),
+        )
+        .unwrap();
+        m.unmap(virtual_cpu(0x20_0000)).unwrap().1.flush(|_| {});
+        m.map(
+            virtual_cpu(0x40_0000),
+            physical(0x8000_0000),
+            Flags::user_data(),
+        )
+        .unwrap();
         for budget in [3, 4, 5, 100, 512] {
             let reads = RefCell::new(0usize);
             let found = next_mapped_in::<Sv39>(m.root(), 0x20_0000, budget, |table, index| {
@@ -400,26 +432,34 @@ mod tests {
     fn a_gap_resumes_where_it_stopped() {
         let tables = Tables::new();
         let mut m = tables.mapper::<Aarch64>();
-        m.map(0x20_0000, physical(0x8000_0000), Flags::user_data())
-            .unwrap();
-        m.unmap(0x20_0000).unwrap().1.flush(|_| {});
-        m.map(0x40_0000, physical(0x8000_0000), Flags::user_code())
-            .unwrap();
+        m.map(
+            virtual_cpu(0x20_0000),
+            physical(0x8000_0000),
+            Flags::user_data(),
+        )
+        .unwrap();
+        m.unmap(virtual_cpu(0x20_0000)).unwrap().1.flush(|_| {});
+        m.map(
+            virtual_cpu(0x40_0000),
+            physical(0x8000_0000),
+            Flags::user_code(),
+        )
+        .unwrap();
         // Three reads down, then 509 empty leaf slots of the emptied table's 512.
-        let Ok(NextMapped::Gap { resume }) = m.next_mapped(0x20_0000, 512) else {
+        let Ok(NextMapped::Gap { resume }) = m.next_mapped(virtual_cpu(0x20_0000), 512) else {
             panic!("an empty table of 512 slots fitted in one call of 512 reads");
         };
-        assert_eq!(resume, 0x20_0000 + 509 * PAGE_SIZE);
-        for virtual_address in (0x20_0000..resume).step_by(PAGE_SIZE as usize) {
+        assert_eq!(resume, virtual_cpu(0x20_0000 + 509 * PAGE_SIZE));
+        for virtual_address in (0x20_0000..resume.get()).step_by(PAGE_SIZE as usize) {
             assert!(
-                m.translate(virtual_address).is_none(),
+                m.translate(virtual_cpu(virtual_address)).is_none(),
                 "{virtual_address:#x} is mapped below the resume"
             );
         }
         assert_eq!(
             m.next_mapped(resume, 512),
             Ok(NextMapped::Page {
-                virtual_address: 0x40_0000,
+                virtual_address: virtual_cpu(0x40_0000),
                 flags: Flags::user_code()
             })
         );
@@ -432,28 +472,37 @@ mod tests {
     fn the_cursor_edges_are_answered_or_refused() {
         let tables = Tables::new();
         let m = tables.mapper::<Ia32e>();
-        assert_eq!(m.next_mapped(0, 512), Ok(NextMapped::End));
+        assert_eq!(m.next_mapped(virtual_cpu(0), 512), Ok(NextMapped::End));
         let end = Ia32e::LOW_HALF_MAPPING_END;
-        assert_eq!(m.next_mapped(end, 512), Ok(NextMapped::End));
+        assert_eq!(m.next_mapped(virtual_cpu(end), 512), Ok(NextMapped::End));
         // Where the end is one past the low half, it still answers the end.
         let a = tables.mapper::<Aarch64>();
         let a_end = Aarch64::LOW_HALF_MAPPING_END;
-        assert_eq!(a.next_mapped(a_end, 512), Ok(NextMapped::End));
+        assert_eq!(a.next_mapped(virtual_cpu(a_end), 512), Ok(NextMapped::End));
         assert_eq!(
-            a.next_mapped(a_end + PAGE_SIZE, 512),
+            a.next_mapped(virtual_cpu(a_end + PAGE_SIZE), 512),
             Err(MapError::WrongHalf)
         );
-        assert_eq!(m.next_mapped(end - PAGE_SIZE, 512), Ok(NextMapped::End));
-        assert_eq!(m.next_mapped(0x1001, 512), Err(MapError::Misaligned));
+        assert_eq!(
+            m.next_mapped(virtual_cpu(end - PAGE_SIZE), 512),
+            Ok(NextMapped::End)
+        );
+        assert_eq!(
+            m.next_mapped(virtual_cpu(0x1001), 512),
+            Err(MapError::Misaligned)
+        );
         // x86_64's end is one page short of the half, so an address in that last page is inside
         // the half yet past the end: it is refused as out of the half before its alignment counts.
-        assert_eq!(m.next_mapped(end + 1, 512), Err(MapError::WrongHalf));
         assert_eq!(
-            m.next_mapped(end + PAGE_SIZE, 512),
+            m.next_mapped(virtual_cpu(end + 1), 512),
             Err(MapError::WrongHalf)
         );
         assert_eq!(
-            m.next_mapped(0xffff_8000_0000_0000, 512),
+            m.next_mapped(virtual_cpu(end + PAGE_SIZE), 512),
+            Err(MapError::WrongHalf)
+        );
+        assert_eq!(
+            m.next_mapped(virtual_cpu(0xffff_8000_0000_0000), 512),
             Err(MapError::WrongHalf)
         );
         let root = tables.fresh();
@@ -462,7 +511,10 @@ mod tests {
         // SAFETY: as in `Tables::mapper`.
         let high: Mapper<_, _, Ia32e> =
             unsafe { Mapper::new(root, Half::High, || None, to_pointer) };
-        assert_eq!(high.next_mapped(0, 512), Err(MapError::WrongHalf));
+        assert_eq!(
+            high.next_mapped(virtual_cpu(0), 512),
+            Err(MapError::WrongHalf)
+        );
     }
 
     /// **A block is a page at the cursor**: a cursor inside a 2 MiB block names the page it falls
@@ -472,23 +524,23 @@ mod tests {
         let tables = Tables::new();
         let mut m = tables.mapper::<Aarch64>();
         m.map_block(
-            0x20_0000,
+            virtual_cpu(0x20_0000),
             physical(0x8000_0000),
             PageSize::TwoMebibytes,
             Flags::user_data(),
         )
         .unwrap();
         assert_eq!(
-            m.next_mapped(0x20_3000, 512),
+            m.next_mapped(virtual_cpu(0x20_3000), 512),
             Ok(NextMapped::Page {
-                virtual_address: 0x20_3000,
+                virtual_address: virtual_cpu(0x20_3000),
                 flags: Flags::user_data()
             })
         );
         assert_eq!(
-            m.next_mapped(0x1000, 512),
+            m.next_mapped(virtual_cpu(0x1000), 512),
             Ok(NextMapped::Page {
-                virtual_address: 0x20_0000,
+                virtual_address: virtual_cpu(0x20_0000),
                 flags: Flags::user_data()
             })
         );

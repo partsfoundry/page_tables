@@ -4,7 +4,7 @@
 //! half, over exactly the frames the device may reach. Its leaves are user-accessible and never
 //! executable, because a single-stage RISC-V IOMMU faults on a leaf whose U bit is clear.
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualDeviceAddress};
 
 use crate::{Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable};
 
@@ -95,7 +95,12 @@ where
     // the IOMMU would never consult.
     // SAFETY: forwarded from this function's contract.
     let mut m = unsafe {
-        Mapper::<A, P, F>::new(root, Half::Low, allocate_page_frame, physical_to_pointer)
+        Mapper::<A, P, F, VirtualDeviceAddress>::new(
+            root,
+            Half::Low,
+            allocate_page_frame,
+            physical_to_pointer,
+        )
     };
     for r in regions {
         // The page set comes from the proved arithmetic, not `map_range`'s unchecked
@@ -109,7 +114,7 @@ where
             // grants overlap, and fails the build closed.
             // This is where the identity is chosen: the address the device emits equals the
             // physical one.
-            m.map(page.get(), page, r.flags())?;
+            m.map(VirtualDeviceAddress::new(page.get()), page, r.flags())?;
         }
     }
     Ok(())
@@ -356,6 +361,7 @@ mod tests {
         fn() -> Option<PhysicalMemoryAddress>,
         fn(PhysicalMemoryAddress) -> *mut PageTable,
         F,
+        VirtualDeviceAddress,
     >;
 
     impl FramePool {
@@ -468,12 +474,12 @@ mod tests {
 
         let m = pool.walker::<F>(root);
         assert_eq!(
-            m.translate(base.get()),
+            m.translate(VirtualDeviceAddress::new(base.get())),
             Some((base, Flags::user_data())),
             "an in-region IOVA did not translate to its own PA",
         );
         assert_eq!(
-            m.translate(base.get() + PAGE_SIZE),
+            m.translate(VirtualDeviceAddress::new(base.get() + PAGE_SIZE)),
             None,
             "a page past the region translated: the device is not confined",
         );
@@ -507,12 +513,12 @@ mod tests {
         let root = pool.build_domain::<AmdVi>(&regions);
         let m = pool.walker::<AmdVi>(root);
         let (physical_address, flags) = m
-            .translate(base.get())
+            .translate(VirtualDeviceAddress::new(base.get()))
             .expect("an in-region IOVA did not translate");
         assert_eq!(physical_address, base);
         assert!(flags.is_writable());
         assert_eq!(
-            m.translate(base.get() + PAGE_SIZE),
+            m.translate(VirtualDeviceAddress::new(base.get() + PAGE_SIZE)),
             None,
             "a page past the region translated"
         );
@@ -541,7 +547,7 @@ mod tests {
         let root = pool.build_domain::<F>(&regions);
         let m = pool.walker::<F>(root);
         let (physical_address, flags) = m
-            .translate(ro.get())
+            .translate(VirtualDeviceAddress::new(ro.get()))
             .expect("the read-only region did not map");
         assert_eq!(physical_address, ro);
         assert!(
@@ -549,7 +555,7 @@ mod tests {
             "a region granted read-only is writable to the device"
         );
         let (_, flags) = m
-            .translate(rw.get())
+            .translate(VirtualDeviceAddress::new(rw.get()))
             .expect("the writable region did not map");
         assert!(flags.is_writable(), "a writable region lost write");
     }
@@ -577,14 +583,17 @@ mod tests {
         }];
         let root = pool.build_domain::<Aarch64>(&regions);
         let m = pool.walker::<Aarch64>(root);
-        assert_eq!(m.translate(base.get()), Some((base, Flags::user_data())));
         assert_eq!(
-            m.translate(base.get() + PAGE_SIZE),
+            m.translate(VirtualDeviceAddress::new(base.get())),
+            Some((base, Flags::user_data()))
+        );
+        assert_eq!(
+            m.translate(VirtualDeviceAddress::new(base.get() + PAGE_SIZE)),
             Some((physical(base.get() + PAGE_SIZE), Flags::user_data())),
             "the grant's second whole page is missing: an honest driver is starved",
         );
         assert_eq!(
-            m.translate(base.get() + 2 * PAGE_SIZE),
+            m.translate(VirtualDeviceAddress::new(base.get() + 2 * PAGE_SIZE)),
             None,
             "the trailing half page was mapped whole: the device reaches past its grant",
         );
@@ -614,13 +623,19 @@ mod tests {
         ];
         let root = pool.build_domain::<Sv39>(&regions);
         let m = pool.walker::<Sv39>(root);
-        assert!(m.translate(a.get()).is_some(), "region A did not map");
-        assert!(m.translate(b.get()).is_some(), "region B did not map");
+        assert!(
+            m.translate(VirtualDeviceAddress::new(a.get())).is_some(),
+            "region A did not map"
+        );
+        assert!(
+            m.translate(VirtualDeviceAddress::new(b.get())).is_some(),
+            "region B did not map"
+        );
         // A frame the domain was never given: unmapped, so the device faults on it. In the gap
         // between A and B, which is the strongest place to ask.
         let c = pool.frame_at(0x2800_0000);
         assert_eq!(
-            m.translate(c.get()),
+            m.translate(VirtualDeviceAddress::new(c.get())),
             None,
             "an ungranted frame translated: the domain leaks",
         );

@@ -1,6 +1,10 @@
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 
 use super::*;
+
+const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
+    VirtualCpuAddress::new(value)
+}
 
 const fn physical(value: u64) -> PhysicalMemoryAddress {
     PhysicalMemoryAddress::new(value)
@@ -12,15 +16,19 @@ const fn physical(value: u64) -> PhysicalMemoryAddress {
 /// `false`, one unaligned low address keeps it from `true`.
 #[test]
 fn the_user_virtual_address_gate_admits_only_aligned_low_half_virtual_addresses() {
-    assert!(is_user_page_virtual_address::<Aarch64>(0x1000));
-    assert!(is_user_page_virtual_address::<Sv39>(0x1000));
-    assert!(!is_user_page_virtual_address::<Aarch64>(0x1001));
-    assert!(!is_user_page_virtual_address::<Sv39>(0x1001));
+    assert!(is_user_page_virtual_address::<Aarch64>(virtual_cpu(0x1000)));
+    assert!(is_user_page_virtual_address::<Sv39>(virtual_cpu(0x1000)));
+    assert!(!is_user_page_virtual_address::<Aarch64>(virtual_cpu(
+        0x1001
+    )));
+    assert!(!is_user_page_virtual_address::<Sv39>(virtual_cpu(0x1001)));
     // Page-aligned, but in the kernel half: all-ones above each format's split bit.
-    assert!(!is_user_page_virtual_address::<Aarch64>(
+    assert!(!is_user_page_virtual_address::<Aarch64>(virtual_cpu(
         0xffff_0000_0000_1000
-    ));
-    assert!(!is_user_page_virtual_address::<Sv39>(0xffff_ffc0_0000_1000));
+    )));
+    assert!(!is_user_page_virtual_address::<Sv39>(virtual_cpu(
+        0xffff_ffc0_0000_1000
+    )));
 }
 
 /// **A leaf size fits only when `virtual_address` and `physical_address` are both aligned to it.** Each alone is not

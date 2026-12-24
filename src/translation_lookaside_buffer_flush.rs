@@ -1,5 +1,9 @@
 //! **Translation lookaside buffer flush: proof that a page table changed and the TLB may now be lying.**
 
+use memory_address_kinds::VirtualCpuAddress;
+
+use crate::VirtualAddressKind;
+
 /// **Translation lookaside buffer flush: proof that a page table changed and the translation
 /// lookaside buffer (TLB) may now be lying.**
 ///
@@ -17,14 +21,17 @@
 #[doc(alias = "TLB")]
 #[doc(alias = "TlbFlush")]
 #[doc(alias = "translation lookaside buffer")]
-pub struct TranslationLookasideBufferFlush {
-    pub(crate) virtual_address: u64,
+pub struct TranslationLookasideBufferFlush<V = VirtualCpuAddress>
+where
+    V: VirtualAddressKind,
+{
+    pub(crate) virtual_address: V,
 }
 
-impl TranslationLookasideBufferFlush {
+impl<V: VirtualAddressKind> TranslationLookasideBufferFlush<V> {
     /// Discharge the obligation by actually invalidating. The crate emits no instructions, so the
     /// caller supplies the architecture's invalidate (aarch64 `tlbi vaae1is`, RISC-V `sfence.vma`, x86 `invlpg`).
-    pub fn flush(self, invalidate: impl FnOnce(u64)) {
+    pub fn flush(self, invalidate: impl FnOnce(V)) {
         let virtual_address = self.virtual_address;
         core::mem::forget(self); // discharged: do not run the Drop below
         invalidate(virtual_address);
@@ -42,7 +49,7 @@ impl TranslationLookasideBufferFlush {
     }
 
     /// The virtual address this obligation covers.
-    pub fn address(&self) -> u64 {
+    pub fn address(&self) -> V {
         self.virtual_address
     }
 }
@@ -53,13 +60,13 @@ impl TranslationLookasideBufferFlush {
 /// enforceable is to make *not* consuming it fail loudly. A panic is the right failure: the
 /// alternative is a stale TLB entry, memory that reads back as its previous owner's data, in a
 /// kernel whose page tables are provably correct in memory.
-impl Drop for TranslationLookasideBufferFlush {
+impl<V: VirtualAddressKind> Drop for TranslationLookasideBufferFlush<V> {
     fn drop(&mut self) {
         panic!(
             "page table changed at {:#x} but the TLB was never invalidated: \
              the CPU is still using the old translation. \
              Call .flush() or (unsafely) .assume_no_stale_entry().",
-            self.virtual_address
+            self.virtual_address.get()
         );
     }
 }

@@ -9,11 +9,15 @@
 
 use std::cell::{Cell, RefCell};
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress, VirtualDeviceAddress};
 use page_tables::{
-    Aarch64, Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable,
+    Aarch64, Flags, Half, MapError, Mapper, NextMapped, PAGE_SIZE, PageFormat, PageTable, Sv39,
     TranslationLookasideBufferFlush, WalkEnd,
 };
+
+const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
+    VirtualCpuAddress::new(value)
+}
 
 const fn physical(value: u64) -> PhysicalMemoryAddress {
     PhysicalMemoryAddress::new(value)
@@ -161,10 +165,16 @@ fn map_then_translate_round_trips() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x4008_0000, physical(0x4008_0000), Flags::kernel_code())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x4008_0000),
+        physical(0x4008_0000),
+        Flags::kernel_code(),
+    )
+    .unwrap();
 
-    let (physical_address, flags) = m.translate(0x4008_0000).expect("should be mapped");
+    let (physical_address, flags) = m
+        .translate(virtual_cpu(0x4008_0000))
+        .expect("should be mapped");
     assert_eq!(physical_address.get(), 0x4008_0000);
     assert_eq!(flags, Flags::kernel_code());
 }
@@ -174,11 +184,15 @@ fn translate_carries_the_offset_within_the_page() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
 
     // The low 12 bits never go through translation. They are the offset.
-    let (physical_address, _) = m.translate(0x1abc).unwrap();
+    let (physical_address, _) = m.translate(virtual_cpu(0x1abc)).unwrap();
     assert_eq!(physical_address.get(), 0x4000_0abc);
 }
 
@@ -186,11 +200,15 @@ fn translate_carries_the_offset_within_the_page() {
 fn unmapped_virtual_addresses_translate_to_nothing() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
 
-    assert_eq!(m.translate(0x2000), None);
-    assert_eq!(m.translate(0xffff_0000_0000_0000), None);
+    assert_eq!(m.translate(virtual_cpu(0x2000)), None);
+    assert_eq!(m.translate(virtual_cpu(0xffff_0000_0000_0000)), None);
 }
 
 /// The entire point of the exercise: a virtual address need not be its physical one.
@@ -199,12 +217,19 @@ fn a_virtual_address_can_differ_from_its_physical_one() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x1000, physical(0x4008_0000), Flags::kernel_code())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4008_0000),
+        Flags::kernel_code(),
+    )
+    .unwrap();
 
-    assert_eq!(m.translate(0x1000).unwrap().0.get(), 0x4008_0000);
     assert_eq!(
-        m.translate(0x4008_0000),
+        m.translate(virtual_cpu(0x1000)).unwrap().0.get(),
+        0x4008_0000
+    );
+    assert_eq!(
+        m.translate(virtual_cpu(0x4008_0000)),
         None,
         "the physical address itself is not mapped; only the VA we chose is"
     );
@@ -251,7 +276,7 @@ fn mapping_into_the_wrong_half_is_refused() {
     let mut low = pool.mapper(Half::Low);
     assert_eq!(
         low.map(
-            0xffff_0000_0000_0000,
+            virtual_cpu(0xffff_0000_0000_0000),
             physical(0x1000),
             Flags::kernel_data()
         ),
@@ -260,7 +285,7 @@ fn mapping_into_the_wrong_half_is_refused() {
 
     let mut high = pool.mapper(Half::High);
     assert_eq!(
-        high.map(0x1000, physical(0x1000), Flags::kernel_data()),
+        high.map(virtual_cpu(0x1000), physical(0x1000), Flags::kernel_data()),
         Err(MapError::WrongHalf)
     );
 }
@@ -280,10 +305,17 @@ fn the_high_half_maps_normally_once_you_are_in_it() {
     let mut m = pool.mapper(Half::High);
 
     let virtual_address = 0xffff_0000_4008_0000;
-    m.map(virtual_address, physical(0x4008_0000), Flags::kernel_code())
-        .unwrap();
+    m.map(
+        virtual_cpu(virtual_address),
+        physical(0x4008_0000),
+        Flags::kernel_code(),
+    )
+    .unwrap();
 
-    assert_eq!(m.translate(virtual_address).unwrap().0.get(), 0x4008_0000);
+    assert_eq!(
+        m.translate(virtual_cpu(virtual_address)).unwrap().0.get(),
+        0x4008_0000
+    );
 }
 
 /// Two pages in the same 2 MiB region differ only in their L3 index, so the walk should
@@ -294,13 +326,21 @@ fn nearby_pages_share_their_intermediate_tables() {
     let pool = Pool::new(3); // exactly enough for ONE chain of L1+L2+L3
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x4000_0000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x4000_0000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
     assert_eq!(pool.remaining(), 0, "first mapping should consume L1+L2+L3");
 
     // The next page needs no new tables at all.
-    m.map(0x4000_1000, physical(0x4000_1000), Flags::kernel_data())
-        .expect("should reuse the existing tables");
+    m.map(
+        virtual_cpu(0x4000_1000),
+        physical(0x4000_1000),
+        Flags::kernel_data(),
+    )
+    .expect("should reuse the existing tables");
     assert_eq!(pool.remaining(), 0);
 }
 
@@ -310,7 +350,7 @@ fn running_out_of_page_frames_is_an_error_not_a_panic() {
     let mut m = pool.mapper(Half::Low);
 
     assert_eq!(
-        m.map(0x1000, physical(0x1000), Flags::kernel_data()),
+        m.map(virtual_cpu(0x1000), physical(0x1000), Flags::kernel_data()),
         Err(MapError::OutOfPageFrames)
     );
 }
@@ -321,11 +361,11 @@ fn misaligned_virtual_addresses_are_rejected() {
     let mut m = pool.mapper(Half::Low);
 
     assert_eq!(
-        m.map(0x1001, physical(0x1000), Flags::kernel_data()),
+        m.map(virtual_cpu(0x1001), physical(0x1000), Flags::kernel_data()),
         Err(MapError::Misaligned)
     );
     assert_eq!(
-        m.map(0x1000, physical(0x1001), Flags::kernel_data()),
+        m.map(virtual_cpu(0x1000), physical(0x1001), Flags::kernel_data()),
         Err(MapError::Misaligned)
     );
 }
@@ -337,10 +377,18 @@ fn mapping_over_an_existing_mapping_is_an_error() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
     assert_eq!(
-        m.map(0x1000, physical(0x5000_0000), Flags::kernel_data()),
+        m.map(
+            virtual_cpu(0x1000),
+            physical(0x5000_0000),
+            Flags::kernel_data()
+        ),
         Err(MapError::AlreadyMapped)
     );
 }
@@ -350,14 +398,21 @@ fn map_range_maps_every_page() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map_range(0x4000_0000, physical(0x8000_0000), 4, Flags::kernel_data())
-        .unwrap();
+    m.map_range(
+        virtual_cpu(0x4000_0000),
+        physical(0x8000_0000),
+        4,
+        Flags::kernel_data(),
+    )
+    .unwrap();
 
     for i in 0..4u64 {
-        let (physical_address, _) = m.translate(0x4000_0000 + i * PAGE_SIZE).unwrap();
+        let (physical_address, _) = m
+            .translate(virtual_cpu(0x4000_0000 + i * PAGE_SIZE))
+            .unwrap();
         assert_eq!(physical_address.get(), 0x8000_0000 + i * PAGE_SIZE);
     }
-    assert_eq!(m.translate(0x4000_0000 + 4 * PAGE_SIZE), None);
+    assert_eq!(m.translate(virtual_cpu(0x4000_0000 + 4 * PAGE_SIZE)), None);
 }
 
 // --- the portable access-flag behavior (the aarch64 bit encodings, AF and the MAIR slot, are
@@ -424,18 +479,26 @@ fn unmap_removes_the_mapping_and_returns_the_page_frame() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
-    assert!(m.translate(0x1000).is_some());
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
+    assert!(m.translate(virtual_cpu(0x1000)).is_some());
 
-    let (physical_address, flush) = m.unmap(0x1000).unwrap();
+    let (physical_address, flush) = m.unmap(virtual_cpu(0x1000)).unwrap();
 
     // The frame comes BACK, it isn't dropped. The mapper doesn't own it: the caller took it
     // from the frame allocator and the caller must give it back. Silently dropping it would
     // leak a page per unmap, which at process teardown is a leak per page of every process
     // that ever exits.
     assert_eq!(physical_address.get(), 0x4000_0000);
-    assert_eq!(m.translate(0x1000), None, "the mapping survived unmap");
+    assert_eq!(
+        m.translate(virtual_cpu(0x1000)),
+        None,
+        "the mapping survived unmap"
+    );
 
     never_installed(flush);
 }
@@ -445,17 +508,54 @@ fn the_tlb_obligation_names_the_virtual_address_it_is_about() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x8000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
-    let (_, flush) = m.unmap(0x8000).unwrap();
+    m.map(
+        virtual_cpu(0x8000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
+    let (_, flush) = m.unmap(virtual_cpu(0x8000)).unwrap();
 
-    assert_eq!(flush.address(), 0x8000);
+    assert_eq!(flush.address(), virtual_cpu(0x8000));
 
     // And `flush()` hands the address to whatever the architecture wants to do with it. The
     // page_tables crate stays pure: it emits no instructions.
     let mut invalidated = None;
     flush.flush(|virtual_address| invalidated = Some(virtual_address));
-    assert_eq!(invalidated, Some(0x8000));
+    assert_eq!(invalidated, Some(virtual_cpu(0x8000)));
+}
+
+/// **A device's mapper takes and answers device addresses**: over Sv39 tables, which the RISC-V
+/// IOMMU walks, a page is listed at the address it was mapped at, and the flush its `unmap`
+/// returns names that same [`VirtualDeviceAddress`].
+#[test]
+fn a_device_mapper_answers_in_virtual_device_addresses() {
+    let pool = Pool::new(16);
+    let root = pool.table();
+    // SAFETY: as in `Pool::mapper_over`.
+    let mut m: Mapper<_, _, Sv39, VirtualDeviceAddress> = unsafe {
+        Mapper::new(
+            root,
+            Half::Low,
+            || pool.fresh(),
+            |physical_address| pool.pointer(physical_address),
+        )
+    };
+    let virtual_address = VirtualDeviceAddress::new(0x40_0000);
+    m.map(virtual_address, physical(0x4000_0000), Flags::user_data())
+        .unwrap();
+
+    assert_eq!(
+        m.next_mapped(VirtualDeviceAddress::new(0), 512),
+        Ok(NextMapped::Page {
+            virtual_address,
+            flags: Flags::user_data()
+        })
+    );
+    let (_, flush) = m.unmap(virtual_address).unwrap();
+    assert_eq!(flush.address(), virtual_address);
+    flush.flush(|_| {});
+    assert_eq!(m.translate(virtual_address), None);
 }
 
 #[test]
@@ -463,7 +563,7 @@ fn unmapping_nothing_is_an_error_not_a_silent_success() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    match m.unmap(0x1000) {
+    match m.unmap(virtual_cpu(0x1000)) {
         Err(MapError::NotMapped) => {}
         other => panic!("expected NotMapped, got {other:?}"),
     }
@@ -481,26 +581,41 @@ fn changing_a_mapping_is_forced_through_break_before_make() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
 
     // The illegal move is refused.
     assert_eq!(
-        m.map(0x1000, physical(0x5000_0000), Flags::kernel_data()),
+        m.map(
+            virtual_cpu(0x1000),
+            physical(0x5000_0000),
+            Flags::kernel_data()
+        ),
         Err(MapError::AlreadyMapped),
     );
 
     // The legal one: BREAK...
-    let (old, flush) = m.unmap(0x1000).unwrap();
+    let (old, flush) = m.unmap(virtual_cpu(0x1000)).unwrap();
     assert_eq!(old.get(), 0x4000_0000);
 
     // ...invalidate...
     never_installed(flush);
 
     // ...then MAKE.
-    m.map(0x1000, physical(0x5000_0000), Flags::kernel_data())
-        .unwrap();
-    assert_eq!(m.translate(0x1000).unwrap().0.get(), 0x5000_0000);
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x5000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
+    assert_eq!(
+        m.translate(virtual_cpu(0x1000)).unwrap().0.get(),
+        0x5000_0000
+    );
 }
 
 /// unmap only clears the leaf. The L1/L2/L3 tables stay, so re-mapping into the same region
@@ -513,20 +628,28 @@ fn unmap_then_map_reuses_the_intermediate_tables() {
     let pool = Pool::new(3); // exactly one chain of L1+L2+L3
     let mut m = pool.mapper(Half::Low);
 
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
     assert_eq!(pool.remaining(), 0);
 
-    let (_, flush) = m.unmap(0x1000).unwrap();
+    let (_, flush) = m.unmap(virtual_cpu(0x1000)).unwrap();
     never_installed(flush);
 
     // No frames left in the budget, and this still works: the tables were kept.
-    m.map(0x1000, physical(0x5000_0000), Flags::kernel_data())
-        .expect("intermediate tables were thrown away");
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x5000_0000),
+        Flags::kernel_data(),
+    )
+    .expect("intermediate tables were thrown away");
 }
 
-/// `#[must_use]` catches `m.unmap(virtual_address);` as a bare statement. It does NOT catch
-/// `let (physical_address, _) = m.unmap(virtual_address)?;`, which is exactly the shape the mistake takes in real
+/// `#[must_use]` catches `m.unmap(virtual_cpu(virtual_address));` as a bare statement. It does NOT catch
+/// `let (physical_address, _) = m.unmap(virtual_cpu(virtual_address))?;`, which is exactly the shape the mistake takes in real
 /// code. Rust has no linear types, so the only way to make "you must consume this"
 /// enforceable is to make NOT consuming it fail loudly.
 #[test]
@@ -534,10 +657,14 @@ fn unmap_then_map_reuses_the_intermediate_tables() {
 fn dropping_the_tlb_obligation_is_fatal() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
-    m.map(0x1000, physical(0x4000_0000), Flags::kernel_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::kernel_data(),
+    )
+    .unwrap();
 
-    let (_physical_address, _flush) = m.unmap(0x1000).unwrap();
+    let (_physical_address, _flush) = m.unmap(virtual_cpu(0x1000)).unwrap();
     // _flush drops here, un-discharged. Boom.
 }
 
@@ -561,13 +688,21 @@ fn unlinking_a_table_cuts_its_whole_span_and_nothing_else() {
     });
 
     const ONE_GIBIBYTE: u64 = 1 << 30;
-    m.map(0x1000, physical(0x4000_0000), Flags::user_data())
-        .unwrap();
-    let first_chain = taken.borrow().len();
-    m.map(2 * ONE_GIBIBYTE, physical(0x4000_1000), Flags::user_data())
-        .unwrap();
     m.map(
-        2 * ONE_GIBIBYTE + 0x1000,
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::user_data(),
+    )
+    .unwrap();
+    let first_chain = taken.borrow().len();
+    m.map(
+        virtual_cpu(2 * ONE_GIBIBYTE),
+        physical(0x4000_1000),
+        Flags::user_data(),
+    )
+    .unwrap();
+    m.map(
+        virtual_cpu(2 * ONE_GIBIBYTE + 0x1000),
         physical(0x4000_2000),
         Flags::user_data(),
     )
@@ -580,30 +715,37 @@ fn unlinking_a_table_cuts_its_whole_span_and_nothing_else() {
     };
 
     let (base, span, flush) = m
-        .unlink_table(2 * ONE_GIBIBYTE + 0x1000, l2)
+        .unlink_table(virtual_cpu(2 * ONE_GIBIBYTE + 0x1000), l2)
         .expect("the walk to that page passes through its L2");
     never_installed(flush);
-    assert_eq!((base, span), (2 * ONE_GIBIBYTE, ONE_GIBIBYTE));
+    assert_eq!((base, span), (virtual_cpu(2 * ONE_GIBIBYTE), ONE_GIBIBYTE));
 
-    assert!(m.translate(2 * ONE_GIBIBYTE).is_none());
-    assert!(m.translate(2 * ONE_GIBIBYTE + 0x1000).is_none());
+    assert!(m.translate(virtual_cpu(2 * ONE_GIBIBYTE)).is_none());
+    assert!(
+        m.translate(virtual_cpu(2 * ONE_GIBIBYTE + 0x1000))
+            .is_none()
+    );
     assert_eq!(
-        m.translate(0x1000)
+        m.translate(virtual_cpu(0x1000))
             .map(|(physical_address, _)| physical_address),
         Some(physical(0x4000_0000))
     );
     assert!(
-        m.unlink_table(2 * ONE_GIBIBYTE, l3).is_none(),
+        m.unlink_table(virtual_cpu(2 * ONE_GIBIBYTE), l3).is_none(),
         "a table below the cut is no longer on any walk"
     );
     assert!(
-        m.unlink_table(2 * ONE_GIBIBYTE, l2).is_none(),
+        m.unlink_table(virtual_cpu(2 * ONE_GIBIBYTE), l2).is_none(),
         "a table is cut once; the second ask finds nothing"
     );
 
     let before = taken.borrow().len();
-    m.map(2 * ONE_GIBIBYTE, physical(0x4000_3000), Flags::user_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(2 * ONE_GIBIBYTE),
+        physical(0x4000_3000),
+        Flags::user_data(),
+    )
+    .unwrap();
     assert_eq!(
         taken.borrow().len(),
         before + 2,
@@ -618,10 +760,14 @@ fn unlinking_a_table_cuts_its_whole_span_and_nothing_else() {
 fn a_walk_of_a_mapped_virtual_address_reports_every_level_down_to_the_leaf() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
-    m.map(0x40_2000, physical(0x4000_0000), Flags::user_data())
-        .unwrap();
+    m.map(
+        virtual_cpu(0x40_2000),
+        physical(0x4000_0000),
+        Flags::user_data(),
+    )
+    .unwrap();
 
-    let walk = m.walk(0x40_2000, |_| true);
+    let walk = m.walk(virtual_cpu(0x40_2000), |_| true);
     let steps = walk.steps();
     assert_eq!(walk.end(), WalkEnd::Mapped);
     assert_eq!(steps.len(), Fmt::LEVELS);
@@ -649,17 +795,21 @@ fn a_walk_of_a_mapped_virtual_address_reports_every_level_down_to_the_leaf() {
 fn a_walk_stops_at_the_entry_that_is_not_present_and_keeps_what_it_read() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
-    m.map(0x40_2000, physical(0x4000_0000), Flags::user_data())
-        .unwrap();
-    let (_, flush) = m.unmap(0x40_2000).unwrap();
+    m.map(
+        virtual_cpu(0x40_2000),
+        physical(0x4000_0000),
+        Flags::user_data(),
+    )
+    .unwrap();
+    let (_, flush) = m.unmap(virtual_cpu(0x40_2000)).unwrap();
     flush.flush(|_| {});
 
-    let walk = m.walk(0x40_2000, |_| true);
+    let walk = m.walk(virtual_cpu(0x40_2000), |_| true);
     assert_eq!(walk.end(), WalkEnd::NotPresent);
     assert_eq!(walk.steps().len(), Fmt::LEVELS);
     assert_eq!(walk.steps()[Fmt::LEVELS - 1].entry, 0);
 
-    let never = m.walk(0x80_0000_0000, |_| true);
+    let never = m.walk(virtual_cpu(0x80_0000_0000), |_| true);
     assert_eq!(never.end(), WalkEnd::NotPresent);
     assert_eq!(
         never.steps().len(),
@@ -675,16 +825,21 @@ fn a_walk_stops_at_the_entry_that_is_not_present_and_keeps_what_it_read() {
 fn a_walk_never_reads_a_table_the_caller_refuses() {
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
-    m.map(0x40_2000, physical(0x4000_0000), Flags::user_data())
-        .unwrap();
-    let next_table = Fmt::entry_physical_address(m.walk(0x40_2000, |_| true).steps()[0].entry);
+    m.map(
+        virtual_cpu(0x40_2000),
+        physical(0x4000_0000),
+        Flags::user_data(),
+    )
+    .unwrap();
+    let next_table =
+        Fmt::entry_physical_address(m.walk(virtual_cpu(0x40_2000), |_| true).steps()[0].entry);
 
-    let walk = m.walk(0x40_2000, |table| table != next_table);
+    let walk = m.walk(virtual_cpu(0x40_2000), |table| table != next_table);
     assert_eq!(walk.end(), WalkEnd::Unreadable(next_table));
     assert_eq!(walk.steps().len(), 1);
-    assert_eq!(m.walk(0x40_2000, |_| false).steps().len(), 0);
+    assert_eq!(m.walk(virtual_cpu(0x40_2000), |_| false).steps().len(), 0);
     assert_eq!(
-        m.walk(0xffff_0000_0000_0000, |_| true).end(),
+        m.walk(virtual_cpu(0xffff_0000_0000_0000), |_| true).end(),
         WalkEnd::OtherHalf
     );
 }
@@ -699,21 +854,26 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
     let f = Flags::kernel_data();
 
     assert_eq!(
-        m.map_range(0x1000, physical(0x1000), u64::MAX, f),
+        m.map_range(virtual_cpu(0x1000), physical(0x1000), u64::MAX, f),
         Err(MapError::BadRegion)
     );
     assert_eq!(
-        m.map_range(0x1000, physical(0x1000), (1 << 52) - 1, f),
+        m.map_range(virtual_cpu(0x1000), physical(0x1000), (1 << 52) - 1, f),
         Err(MapError::BadRegion)
     );
     assert_eq!(
-        m.map_range(0x1000, physical(u64::MAX - PAGE_SIZE + 1), 2, f),
+        m.map_range(
+            virtual_cpu(0x1000),
+            physical(u64::MAX - PAGE_SIZE + 1),
+            2,
+            f
+        ),
         Err(MapError::BadRegion)
     );
     let top = u64::MAX - PAGE_SIZE + 1;
     assert_eq!(
         m.map_span(
-            0x1000,
+            virtual_cpu(0x1000),
             physical(top),
             2 * PAGE_SIZE,
             f,
@@ -723,7 +883,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
     );
     assert_eq!(
         m.map_span(
-            top,
+            virtual_cpu(top),
             physical(0x1000),
             2 * PAGE_SIZE,
             f,
@@ -732,7 +892,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
         Err(MapError::BadRegion)
     );
     assert_eq!(pool.remaining(), 16, "a refused run takes no table frame");
-    assert!(m.translate(0x1000).is_none());
+    assert!(m.translate(virtual_cpu(0x1000)).is_none());
 }
 
 /// **A frame the allocator returns without 4 KiB alignment is refused before it is written
@@ -744,10 +904,14 @@ fn a_misaligned_frame_from_the_allocator_is_refused() {
     // it writes through the frame.
     let mut m = pool.mapper_over(Half::Low, || Some(physical(pool.fresh()?.get() + 8)));
     assert_eq!(
-        m.map(0x40_0000, physical(0x4000_0000), Flags::user_data()),
+        m.map(
+            virtual_cpu(0x40_0000),
+            physical(0x4000_0000),
+            Flags::user_data()
+        ),
         Err(MapError::Misaligned)
     );
-    assert!(m.translate(0x40_0000).is_none());
+    assert!(m.translate(virtual_cpu(0x40_0000)).is_none());
 }
 
 /// `MapError` is a `core::error::Error` with a message for every variant.

@@ -57,6 +57,8 @@ impl PageSize {
     /// alias of the kernel image (`a_chosen_leaf_is_aligned_and_inside_the_span`,
     /// `the_chosen_leaf_is_the_largest_that_fits`).
     ///
+    /// It reads the bits of a virtual address of either kind.
+    ///
     /// Answers [`PageSize::FourKibibytes`] when nothing larger fits, including when `remaining` is less
     /// than a page; the caller is the one that knows a span must be page-aligned and whole.
     pub const fn largest_fitting(
