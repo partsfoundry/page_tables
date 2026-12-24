@@ -8,8 +8,9 @@
 `page_tables` builds page tables for six hardware formats: aarch64, RISC-V Sv39, the T-Head Sv39
 variant, x86-64 Intel Architecture (IA) 32-bit extended (`IA-32e`), Virtualization Technology (VT) for Directed I/O (`VT-d`) and Advanced Micro Devices (AMD) I/O virtualization (AMD-Vi). Each format implements one trait, `PageFormat`,
 with its own encode and decode operations, while the walk that descends levels, allocates
-intermediate tables and writes a leaf lives once in `Mapper`. The crate is `no_std` and has no runtime
-dependencies (its only dev-dependency is `moho_abi` for a cross-check test). Its `unsafe` code is
+intermediate tables and writes a leaf lives once in `Mapper`. The crate is `no_std` and has one
+dependency, `memory_address_kinds`, whose `PhysicalMemoryAddress` is the type of every physical
+address here (its only dev-dependency is `moho_abi` for a cross-check test). Its `unsafe` code is
 confined to the raw table-pointer dereferences in `Mapper` and the `unsafe` entry points
 (`Mapper::new`, `build_identity_domain`, `assume_no_stale_entry`), each with its written safety
 contract. Host tests build real tables, and Kani proves the address
@@ -68,6 +69,7 @@ physical address, and the `unsafe` block states that contract.
 ```rust
 use std::cell::RefCell;
 
+use memory_address_kinds::PhysicalMemoryAddress;
 use page_tables::{Aarch64, Flags, Half, Mapper, PageTable};
 
 // The caller's frames. A host allocation stands in for a physical frame, and keeping the boxes
@@ -75,28 +77,30 @@ use page_tables::{Aarch64, Flags, Half, Mapper, PageTable};
 let tables: RefCell<Vec<Box<PageTable>>> = RefCell::new(Vec::new());
 let new_table = || {
     let table = Box::new(PageTable::new());
-    let physical_address = &*table as *const PageTable as u64;
+    let physical_address = PhysicalMemoryAddress::new(&*table as *const PageTable as u64);
     tables.borrow_mut().push(table);
     physical_address
 };
 
 let root = new_table();
-let to_pointer = (|physical_address: u64| physical_address as *mut PageTable) as fn(u64) -> *mut PageTable;
+let to_pointer = (|physical_address: PhysicalMemoryAddress| physical_address.get() as *mut PageTable)
+    as fn(PhysicalMemoryAddress) -> *mut PageTable;
 // SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table. Every address this allocator returns has
 // the same property, and the transform maps a "physical" address to the host table it names.
-let mut mapper: Mapper<_, fn(u64) -> *mut PageTable, Aarch64> =
+let mut mapper: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
     unsafe { Mapper::new(root, Half::Low, || Some(new_table()), to_pointer) };
 
 // Map a user code page, then ask the tables what the hardware would.
-mapper.map(0x40_0000, 0x8000_0000, Flags::user_code()).unwrap();
+let frame_address = PhysicalMemoryAddress::new(0x8000_0000);
+mapper.map(0x40_0000, frame_address, Flags::user_code()).unwrap();
 assert_eq!(
     mapper.translate(0x40_0000),
-    Some((0x8000_0000, Flags::user_code())),
+    Some((frame_address, Flags::user_code())),
 );
 
 // unmap hands back the frame and an obligation the type system will not let you drop.
 let (frame, flush) = mapper.unmap(0x40_0000).unwrap();
-assert_eq!(frame, 0x8000_0000);
+assert_eq!(frame.get(), 0x8000_0000);
 flush.flush(|virtual_address| assert_eq!(virtual_address, 0x40_0000));
 assert_eq!(mapper.translate(0x40_0000), None);
 ```
@@ -131,7 +135,11 @@ it to a Cargo project by Git:
 ```toml
 [dependencies]
 page_tables = { git = "https://github.com/partsfoundry/page_tables" }
+memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
 ```
+
+The second line gives the type of the physical addresses that `page_tables` takes and returns. A
+caller names that commit, because another one gives a different type that does not match.
 
 Build its documentation with `cargo doc --no-deps`; the generated page is
 `target/doc/page_tables/index.html`.
