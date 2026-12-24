@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::domain::build_identity_domain;
 use page_tables::{
     Aarch64, DirectMemoryAccessRegion, Flags, Half, Ia32e, MapError, Mapper, PAGE_SIZE, PageFormat,
@@ -283,7 +283,7 @@ fn a_failed_map_block_leaves_nothing<F: PageFormat>(sizes: &[PageSize]) {
         let virtual_address = 4 * ONE_GIBIBYTE - size.size_bytes();
         let (failures, _) = sweep::<F>(&format!("map_block({size:?})"), |root, pool| {
             pool.mapper::<F>(root).map_block(
-                virtual_address,
+                VirtualCpuAddress::new(virtual_address),
                 physical(7 * ONE_GIBIBYTE),
                 size,
                 Flags::user_data(),
@@ -312,7 +312,7 @@ fn a_failed_map_range_leaves_a_prefix<F: PageFormat>() {
     let virtual_address = ONE_GIBIBYTE - 2 * PAGE_SIZE;
     let (failures, _) = sweep::<F>("map_range", |root, pool| {
         pool.mapper::<F>(root).map_range(
-            virtual_address,
+            VirtualCpuAddress::new(virtual_address),
             physical(9 * ONE_GIBIBYTE),
             4,
             Flags::user_data(),
@@ -340,7 +340,7 @@ fn a_failed_map_span_leaves_a_prefix<F: PageFormat>() {
     let len = PAGE_SIZE + TWO_MEBIBYTES + ONE_GIBIBYTE + TWO_MEBIBYTES + PAGE_SIZE;
     let (failures, _) = sweep::<F>("map_span", |root, pool| {
         pool.mapper::<F>(root).map_span(
-            virtual_address,
+            VirtualCpuAddress::new(virtual_address),
             physical(virtual_address + 4 * ONE_GIBIBYTE),
             len,
             Flags::user_data(),

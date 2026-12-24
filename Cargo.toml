@@ -38,9 +38,10 @@ manual_let_else = "warn"
 doc_markdown = "warn"
 
 [dependencies]
-# The type of every physical address in the public interface, so that a virtual address cannot take
-# its place. This organization's own crate, pinned to one commit: the crates that pass these
-# addresses to one another name the same one, so that the types unify.
+# The types of every address in the public interface: physical, a CPU's virtual and a device's
+# virtual, so that none can take another's place. This organization's own crate, pinned to one
+# commit: the crates that pass these addresses to one another name the same one, so that the types
+# unify.
 memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
 
 [dev-dependencies]

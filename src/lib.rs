@@ -76,6 +76,7 @@ mod page_format;
 mod page_size;
 mod page_table;
 mod translation_lookaside_buffer_flush;
+mod virtual_address_kind;
 
 pub use flags::Flags;
 use flags::*;
@@ -85,3 +86,4 @@ pub use page_format::{Half, PageFormat, is_user_page_virtual_address};
 pub use page_size::{PAGE_SIZE, PageSize};
 pub use page_table::{ENTRIES, PageTable};
 pub use translation_lookaside_buffer_flush::TranslationLookasideBufferFlush;
+pub use virtual_address_kind::VirtualAddressKind;

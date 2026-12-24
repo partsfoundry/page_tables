@@ -4,24 +4,27 @@ The defect: the gate names the wrong half. `LOW_HALF_MAPPING_END` still bounds t
 address passes both tests and the gate refuses every user mapping request. It opens no kernel
 address; the harness catches it because the gate must admit exactly the aligned low half.
 
-Expected to fail: `assert_eq!(crate::is_user_page_virtual_address::<Ia32e>(virtual_address), virtual_address & 0xfff == 0 &&
-virtual_address < 0x7fff_ffff_f000)`, on any aligned low-half address below the top page. The gate then admits
+Expected to fail: `assert_eq!(crate::is_user_page_virtual_address::<Ia32e>(VirtualCpuAddress::new(virtual_address)),
+virtual_address & 0xfff == 0 && virtual_address < 0x7fff_ffff_f000)`,
+on any aligned low-half address below the top page. The gate then admits
 nothing, because no high-half address is below `LOW_HALF_MAPPING_END`, so the second assertion is never reached.
 
 **The gate is shared and the proof is not.** `is_user_page_virtual_address` is one generic
-function in `lib.rs`, and each ISA states the property itself. The
+function in `src/page_format.rs`,
+and each ISA states the property itself. The
 `aarch64` and `sv39` records break the same function in two other ways; the three
 patches are not copies.
 
-Region: 1 src/page_format.rs is_user_page_virtual_address sha256:4361640128e7753c1298b9dc5db0301ee304efd94af75a75aefa2a6235ab1e05
+Region: 1 src/page_format.rs is_user_page_virtual_address sha256:eea31298692d54df849364f3af70f572a8d5d004157d169ca94ad98a88c35405
 
 diff --git a/src/page_format.rs b/src/page_format.rs
+index 17cfa18..09b3316 100644
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -44,7 +44,7 @@
- ///
+@@ -49,7 +49,7 @@
  /// Name: ratified 2026-11-20 (UTC).
- pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: u64) -> bool {
+ pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: VirtualCpuAddress) -> bool {
+     let virtual_address = virtual_address.get();
 -    F::is_in_half(Half::Low, virtual_address)
 +    F::is_in_half(Half::High, virtual_address)
          && virtual_address.is_multiple_of(PAGE_SIZE)

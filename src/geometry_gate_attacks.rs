@@ -1,9 +1,13 @@
 //! **Host attacks on the geometry gates**: the split-edge sweep the per-format tests do not
 //! shape, and the cross-format W^X sweep over every public constructor.
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 
 use super::*;
+
+const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
+    VirtualCpuAddress::new(value)
+}
 
 /// **The user-virtual_address gate is exact at every format's own split, from both sides.**
 ///
@@ -18,34 +22,36 @@ fn the_user_virtual_address_gate_is_exact_at_each_formats_own_split() {
     fn edges<F: PageFormat>() {
         let split = 1u64 << F::SPLIT_SHIFT;
         assert!(
-            is_user_page_virtual_address::<F>(0),
+            is_user_page_virtual_address::<F>(virtual_cpu(0)),
             "the null page is low and aligned"
         );
-        assert!(is_user_page_virtual_address::<F>(PAGE_SIZE));
-        assert!(!is_user_page_virtual_address::<F>(1));
+        assert!(is_user_page_virtual_address::<F>(virtual_cpu(PAGE_SIZE)));
+        assert!(!is_user_page_virtual_address::<F>(virtual_cpu(1)));
         let end = F::LOW_HALF_MAPPING_END;
         assert!(end <= split && end.is_multiple_of(PAGE_SIZE));
         assert!(
-            is_user_page_virtual_address::<F>(end - PAGE_SIZE),
+            is_user_page_virtual_address::<F>(virtual_cpu(end - PAGE_SIZE)),
             "the last mappable page of the low half must be admitted",
         );
         assert_eq!(
-            is_user_page_virtual_address::<F>(split - PAGE_SIZE),
+            is_user_page_virtual_address::<F>(virtual_cpu(split - PAGE_SIZE)),
             end == split,
             "the last page of the low half is admitted exactly when the format maps the whole half",
         );
         assert!(
-            !is_user_page_virtual_address::<F>(split - 1),
+            !is_user_page_virtual_address::<F>(virtual_cpu(split - 1)),
             "unaligned at the top of the low half"
         );
         assert!(
-            !is_user_page_virtual_address::<F>(split),
+            !is_user_page_virtual_address::<F>(virtual_cpu(split)),
             "the first page of the high half is page-aligned: only the half test refuses it",
         );
-        assert!(!is_user_page_virtual_address::<F>(split | PAGE_SIZE));
-        assert!(!is_user_page_virtual_address::<F>(u64::MAX));
+        assert!(!is_user_page_virtual_address::<F>(virtual_cpu(
+            split | PAGE_SIZE
+        )));
+        assert!(!is_user_page_virtual_address::<F>(virtual_cpu(u64::MAX)));
         assert!(
-            !is_user_page_virtual_address::<F>(0x7fff_ffff_ffff_f000),
+            !is_user_page_virtual_address::<F>(virtual_cpu(0x7fff_ffff_ffff_f000)),
             "a high-ish address with bit 63 clear is not in the low half",
         );
     }

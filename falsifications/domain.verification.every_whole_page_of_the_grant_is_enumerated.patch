@@ -12,8 +12,9 @@ arrives as an IOMMU translation failure rather than as anything naming this func
 harness's header makes that argument already: a domain that mapped nothing at all would satisfy
 soundness perfectly.
 
-Expected to fail: `assert_eq!(grant_page(r, i), Some(iova), "a granted page is not the page its
-own index enumerates")`, with `None` on the left, for the top page of any grant. The
+Expected to fail: `assert_eq!(grant_page(r, i), Some(PhysicalMemoryAddress::new(iova)),
+"a granted page is not the page its own index enumerates")`,
+with `None` on the left, for the top page of any grant. The
 `assert!(i < pages)` before it still passes, because `grant_pages` is untouched.
 
 Region: 1 src/domain.rs grant_page sha256:1bb39a08996cd0c9e264c57a37e2c7f2febadbaf7c1f1ab28ba9283971b9cf03

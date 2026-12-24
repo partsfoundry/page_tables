@@ -437,6 +437,7 @@ mod tests {
 mod verification {
     use super::*;
     use crate::{Half, PAGE_SIZE, PageSize};
+    use memory_address_kinds::VirtualCpuAddress;
 
     /// Falsification: replayable `falsifications/sv39.verification.index_is_always_in_bounds.patch`
     /// **The walk never indexes past a table** (three levels here).
@@ -491,10 +492,10 @@ mod verification {
     fn the_user_virtual_address_gate_admits_only_the_aligned_low_half() {
         let virtual_address: u64 = kani::any();
         assert_eq!(
-            crate::is_user_page_virtual_address::<Sv39>(virtual_address),
+            crate::is_user_page_virtual_address::<Sv39>(VirtualCpuAddress::new(virtual_address)),
             virtual_address & 0xfff == 0 && virtual_address >> 38 == 0
         );
-        if crate::is_user_page_virtual_address::<Sv39>(virtual_address) {
+        if crate::is_user_page_virtual_address::<Sv39>(VirtualCpuAddress::new(virtual_address)) {
             assert!(
                 Sv39::is_in_half(Half::Low, virtual_address)
                     && !Sv39::is_in_half(Half::High, virtual_address)

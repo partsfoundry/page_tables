@@ -1,7 +1,7 @@
 //! **The seam between the shared walk and a hardware page-table format**, the address-space
 //! halves it splits on, and the user virtual-address gate built from them.
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 
 use super::*;
 
@@ -36,16 +36,19 @@ pub enum Half {
 /// A conjunction: the aligned high-half address is what tells `&&` from `||`.
 ///
 /// ```
+/// use memory_address_kinds::VirtualCpuAddress;
 /// use page_tables::{Aarch64, PAGE_SIZE, is_user_page_virtual_address};
 ///
-/// assert!(is_user_page_virtual_address::<Aarch64>(0x40_0000));
-/// assert!(!is_user_page_virtual_address::<Aarch64>(0x40_0001)); // not page-aligned
-/// assert!(!is_user_page_virtual_address::<Aarch64>(0xffff_0000_0000_0000)); // aligned, and the kernel's half
+/// let at = VirtualCpuAddress::new;
+/// assert!(is_user_page_virtual_address::<Aarch64>(at(0x40_0000)));
+/// assert!(!is_user_page_virtual_address::<Aarch64>(at(0x40_0001))); // not page-aligned
+/// assert!(!is_user_page_virtual_address::<Aarch64>(at(0xffff_0000_0000_0000))); // aligned, and the kernel's half
 /// assert_eq!(PAGE_SIZE, 4096);
 /// ```
 ///
 /// Name: ratified 2026-11-20 (UTC).
-pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: u64) -> bool {
+pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: VirtualCpuAddress) -> bool {
+    let virtual_address = virtual_address.get();
     F::is_in_half(Half::Low, virtual_address)
         && virtual_address.is_multiple_of(PAGE_SIZE)
         && virtual_address < F::LOW_HALF_MAPPING_END
@@ -125,7 +128,8 @@ pub trait PageFormat {
     /// entry is a page, and on x86 the bit this reads there means something else entirely (PAT).
     fn is_block(entry: u64) -> bool;
 
-    /// Which 9-bit slice of `virtual_address` selects an entry at `level` (0 = the top level). The top level
+    /// Which 9-bit slice of `virtual_address` selects an entry at `level` (0 = the top level).
+    /// It reads the bits of a virtual address of either kind. The top level
     /// covers the highest translated bits; each lower level shifts down by 9. Derived from
     /// [`LEVELS`](Self::LEVELS) so it is right for both a 4- and a 3-level walk.
     fn index(virtual_address: u64, level: usize) -> usize {
@@ -135,7 +139,7 @@ pub trait PageFormat {
 
     /// Does `virtual_address` lie in `half` for this format? The top bits (above [`SPLIT_SHIFT`](Self::SPLIT_SHIFT))
     /// must be all-zero for the low half or all-one for the high half; anything between is
-    /// non-canonical and faults.
+    /// non-canonical and faults. It reads the bits of a virtual address of either kind.
     fn is_in_half(half: Half, virtual_address: u64) -> bool {
         let top = virtual_address >> Self::SPLIT_SHIFT;
         match half {

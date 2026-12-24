@@ -1,30 +1,42 @@
 //! **Translation lookaside buffer flush: proof that a page table changed and the TLB may now be lying.**
 
+use memory_address_kinds::VirtualCpuAddress;
+
+use crate::VirtualAddressKind;
+
 /// **Translation lookaside buffer flush: proof that a page table changed and the translation
 /// lookaside buffer (TLB) may now be lying.**
 ///
-/// A changed mapping that is not invalidated leaves the CPU using the old translation, and memory
-/// reads back as the previous owner's data. `unmap` returns this; it is `#[must_use]`, and only
-/// [`flush`](Self::flush) or the `unsafe` [`assume_no_stale_entry`](Self::assume_no_stale_entry)
-/// discharges it. [`MapError::AlreadyMapped`](crate::MapError::AlreadyMapped) forces
-/// break-before-make. Mapping a page that was invalid needs none, since the hardware may not cache
-/// a faulting entry.
+/// A changed mapping that is not invalidated leaves the hardware using the old translation, and
+/// memory reads back as the previous owner's data. `unmap` returns this; it is `#[must_use]`, and
+/// only [`flush`](Self::flush) or the `unsafe`
+/// [`assume_no_stale_entry`](Self::assume_no_stale_entry) discharges it.
+/// [`MapError::AlreadyMapped`](crate::MapError::AlreadyMapped) forces
+/// break-before-make. Mapping a page that was invalid returns none, but some hardware may have
+/// cached the invalid entry: a RISC-V hart, a RISC-V IOMMU, VT-d with Caching Mode set, and AMD-Vi
+/// with `NpCache` set. There the caller of `map` invalidates the pages it mapped. On a RISC-V hart
+/// it may instead wait for the page fault and run `sfence.vma` then.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[must_use = "a page table changed: the TLB MUST be invalidated, or the CPU keeps using the old \
-              translation and memory reads back as the previous owner's data"]
+#[must_use = "a page table changed: the TLB MUST be invalidated, or the hardware keeps using the \
+              old translation and memory reads back as the previous owner's data"]
 #[derive(Debug, PartialEq, Eq)]
 #[doc(alias = "TLB")]
 #[doc(alias = "TlbFlush")]
 #[doc(alias = "translation lookaside buffer")]
-pub struct TranslationLookasideBufferFlush {
-    pub(crate) virtual_address: u64,
+pub struct TranslationLookasideBufferFlush<V = VirtualCpuAddress>
+where
+    V: VirtualAddressKind,
+{
+    pub(crate) virtual_address: V,
 }
 
-impl TranslationLookasideBufferFlush {
+impl<V: VirtualAddressKind> TranslationLookasideBufferFlush<V> {
     /// Discharge the obligation by actually invalidating. The crate emits no instructions, so the
     /// caller supplies the architecture's invalidate (aarch64 `tlbi vaae1is`, RISC-V `sfence.vma`, x86 `invlpg`).
-    pub fn flush(self, invalidate: impl FnOnce(u64)) {
+    /// For a device's domain (`V` is `VirtualDeviceAddress`) the caller invalidates the IOMMU's own
+    /// TLB, by the IOMMU's command: those instructions are for the CPU's.
+    pub fn flush(self, invalidate: impl FnOnce(V)) {
         let virtual_address = self.virtual_address;
         core::mem::forget(self); // discharged: do not run the Drop below
         invalidate(virtual_address);
@@ -42,7 +54,7 @@ impl TranslationLookasideBufferFlush {
     }
 
     /// The virtual address this obligation covers.
-    pub fn address(&self) -> u64 {
+    pub fn address(&self) -> V {
         self.virtual_address
     }
 }
@@ -53,13 +65,13 @@ impl TranslationLookasideBufferFlush {
 /// enforceable is to make *not* consuming it fail loudly. A panic is the right failure: the
 /// alternative is a stale TLB entry, memory that reads back as its previous owner's data, in a
 /// kernel whose page tables are provably correct in memory.
-impl Drop for TranslationLookasideBufferFlush {
+impl<V: VirtualAddressKind> Drop for TranslationLookasideBufferFlush<V> {
     fn drop(&mut self) {
         panic!(
             "page table changed at {:#x} but the TLB was never invalidated: \
-             the CPU is still using the old translation. \
+             the hardware is still using the old translation. \
              Call .flush() or (unsafely) .assume_no_stale_entry().",
-            self.virtual_address
+            self.virtual_address.get()
         );
     }
 }

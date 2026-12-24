@@ -99,7 +99,8 @@ above 51 set, the only input that asks the encoder to mask.
 An input/output memory management unit (IOMMU) confines a device by translating every address it
 emits through tables the kernel programs, in the CPU's own format: the System Memory Management
 Unit version 3 (SMMUv3) walks the aarch64 format, and the RISC-V IOMMU walks Sv39. So a domain is a
-`Mapper` filled with an identity map over the frames the device may reach.
+`Mapper` filled with an identity map over the frames the device may reach. The addresses of that
+`Mapper` are `VirtualDeviceAddress` values.
 
 The map is the identity because a userspace driver already puts physical addresses in its
 descriptors (its DMA region's frames, and the kernel's shadow page). Behind an IOMMU the device

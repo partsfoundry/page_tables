@@ -11,11 +11,15 @@
 
 use std::cell::{Cell, RefCell};
 
-use memory_address_kinds::PhysicalMemoryAddress;
+use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::{
     Aarch64, Flags, Half, Ia32e, MapError, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable,
     Sv39, Sv39Mae, TranslationLookasideBufferFlush, Vtd,
 };
+
+const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
+    VirtualCpuAddress::new(value)
+}
 
 const fn physical(value: u64) -> PhysicalMemoryAddress {
     PhysicalMemoryAddress::new(value)
@@ -133,8 +137,13 @@ fn a_block_translates_with_its_offset<F: PageFormat>() {
             } else {
                 ONE_GIBIBYTE
             };
-        m.map_block(virtual_address, physical(PHYSICAL_ADDRESS), size, flags)
-            .unwrap();
+        m.map_block(
+            virtual_cpu(virtual_address),
+            physical(PHYSICAL_ADDRESS),
+            size,
+            flags,
+        )
+        .unwrap();
         for off in [
             0,
             PAGE_SIZE,
@@ -142,13 +151,13 @@ fn a_block_translates_with_its_offset<F: PageFormat>() {
             size.size_bytes() - 1,
         ] {
             assert_eq!(
-                m.translate(virtual_address + off),
+                m.translate(virtual_cpu(virtual_address + off)),
                 Some((physical(PHYSICAL_ADDRESS + off), flags)),
                 "{size:?} at offset {off:#x}"
             );
         }
         assert_eq!(
-            m.translate(virtual_address + size.size_bytes()),
+            m.translate(virtual_cpu(virtual_address + size.size_bytes())),
             None,
             "{size:?} overran"
         );
@@ -169,31 +178,38 @@ fn a_leaf_or_a_block_is_never_cut_as_a_table<F: PageFormat>() {
     let pool = Pool::new(8);
     let mut m = pool.mapper::<F>(Half::Low);
     let flags = Flags::user_data();
-    m.map(VIRTUAL_ADDRESS, physical(PHYSICAL_ADDRESS), flags)
-        .unwrap();
+    m.map(
+        virtual_cpu(VIRTUAL_ADDRESS),
+        physical(PHYSICAL_ADDRESS),
+        flags,
+    )
+    .unwrap();
     m.map_block(
-        VIRTUAL_ADDRESS + ONE_GIBIBYTE,
+        virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE),
         physical(PHYSICAL_ADDRESS),
         PageSize::OneGibibyte,
         flags,
     )
     .unwrap();
     assert!(
-        m.unlink_table(VIRTUAL_ADDRESS, physical(PHYSICAL_ADDRESS))
+        m.unlink_table(virtual_cpu(VIRTUAL_ADDRESS), physical(PHYSICAL_ADDRESS))
             .is_none(),
         "a 4 KiB leaf"
     );
     assert!(
-        m.unlink_table(VIRTUAL_ADDRESS + ONE_GIBIBYTE, physical(PHYSICAL_ADDRESS))
-            .is_none(),
+        m.unlink_table(
+            virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE),
+            physical(PHYSICAL_ADDRESS)
+        )
+        .is_none(),
         "a 1 GiB block"
     );
     assert_eq!(
-        m.translate(VIRTUAL_ADDRESS),
+        m.translate(virtual_cpu(VIRTUAL_ADDRESS)),
         Some((physical(PHYSICAL_ADDRESS), flags))
     );
     assert_eq!(
-        m.translate(VIRTUAL_ADDRESS + ONE_GIBIBYTE),
+        m.translate(virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE)),
         Some((physical(PHYSICAL_ADDRESS), flags))
     );
 }
@@ -212,7 +228,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
     let pool = Pool::new(8);
     let mut m = pool.mapper::<F>(Half::Low);
     m.map_block(
-        VIRTUAL_ADDRESS,
+        virtual_cpu(VIRTUAL_ADDRESS),
         physical(PHYSICAL_ADDRESS),
         PageSize::TwoMebibytes,
         Flags::user_data(),
@@ -221,7 +237,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
     let used = pool.used();
     assert_eq!(
         m.map(
-            VIRTUAL_ADDRESS + 5 * PAGE_SIZE,
+            virtual_cpu(VIRTUAL_ADDRESS + 5 * PAGE_SIZE),
             physical(0x1000),
             Flags::user_data()
         ),
@@ -229,7 +245,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
     );
     assert_eq!(pool.used(), used, "the refusal allocated a table");
     assert_eq!(
-        m.translate(VIRTUAL_ADDRESS + 5 * PAGE_SIZE),
+        m.translate(virtual_cpu(VIRTUAL_ADDRESS + 5 * PAGE_SIZE)),
         Some((
             physical(PHYSICAL_ADDRESS + 5 * PAGE_SIZE),
             Flags::user_data()
@@ -239,7 +255,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
     // And a block over a block, and a 2 MiB block under a 1 GiB one.
     assert_eq!(
         m.map_block(
-            VIRTUAL_ADDRESS,
+            virtual_cpu(VIRTUAL_ADDRESS),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
@@ -247,7 +263,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
         Err(MapError::AlreadyMapped)
     );
     m.map_block(
-        VIRTUAL_ADDRESS + ONE_GIBIBYTE,
+        virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE),
         physical(PHYSICAL_ADDRESS),
         PageSize::OneGibibyte,
         Flags::user_data(),
@@ -255,7 +271,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
     .unwrap();
     assert_eq!(
         m.map_block(
-            VIRTUAL_ADDRESS + ONE_GIBIBYTE + TWO_MEBIBYTES,
+            virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE + TWO_MEBIBYTES),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
@@ -276,21 +292,22 @@ fn unmapping_inside_a_block_is_refused<F: PageFormat>() {
     let pool = Pool::new(8);
     let mut m = pool.mapper::<F>(Half::Low);
     m.map_block(
-        VIRTUAL_ADDRESS,
+        virtual_cpu(VIRTUAL_ADDRESS),
         physical(PHYSICAL_ADDRESS),
         PageSize::TwoMebibytes,
         Flags::user_data(),
     )
     .unwrap();
     assert_eq!(
-        m.unmap(VIRTUAL_ADDRESS).map(|_| ()),
+        m.unmap(virtual_cpu(VIRTUAL_ADDRESS)).map(|_| ()),
         Err(MapError::InsideBlock)
     );
     assert_eq!(
-        m.unmap(VIRTUAL_ADDRESS + PAGE_SIZE).map(|_| ()),
+        m.unmap(virtual_cpu(VIRTUAL_ADDRESS + PAGE_SIZE))
+            .map(|_| ()),
         Err(MapError::InsideBlock)
     );
-    assert!(m.translate(VIRTUAL_ADDRESS).is_some());
+    assert!(m.translate(virtual_cpu(VIRTUAL_ADDRESS)).is_some());
 }
 
 #[test]
@@ -306,16 +323,16 @@ fn a_block_over_a_table_is_refused<F: PageFormat>() {
     let pool = Pool::new(8);
     let mut m = pool.mapper::<F>(Half::Low);
     m.map(
-        VIRTUAL_ADDRESS + PAGE_SIZE,
+        virtual_cpu(VIRTUAL_ADDRESS + PAGE_SIZE),
         physical(0x1000),
         Flags::user_data(),
     )
     .unwrap();
-    let (_, flush) = m.unmap(VIRTUAL_ADDRESS + PAGE_SIZE).unwrap();
+    let (_, flush) = m.unmap(virtual_cpu(VIRTUAL_ADDRESS + PAGE_SIZE)).unwrap();
     never_installed(flush);
     assert_eq!(
         m.map_block(
-            VIRTUAL_ADDRESS,
+            virtual_cpu(VIRTUAL_ADDRESS),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
@@ -337,7 +354,7 @@ fn a_misaligned_block_is_refused() {
     let mut m = pool.mapper::<Ia32e>(Half::Low);
     assert_eq!(
         m.map_block(
-            VIRTUAL_ADDRESS + PAGE_SIZE,
+            virtual_cpu(VIRTUAL_ADDRESS + PAGE_SIZE),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
@@ -346,7 +363,7 @@ fn a_misaligned_block_is_refused() {
     );
     assert_eq!(
         m.map_block(
-            VIRTUAL_ADDRESS,
+            virtual_cpu(VIRTUAL_ADDRESS),
             physical(PHYSICAL_ADDRESS + TWO_MEBIBYTES),
             PageSize::OneGibibyte,
             Flags::user_data()
@@ -363,7 +380,7 @@ fn vtd_declines_blocks() {
     let mut m = pool.mapper::<Vtd>(Half::Low);
     assert_eq!(
         m.map_block(
-            VIRTUAL_ADDRESS,
+            virtual_cpu(VIRTUAL_ADDRESS),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
@@ -373,13 +390,13 @@ fn vtd_declines_blocks() {
     assert_eq!(pool.used(), 1);
     // And a 4 KiB "block" is a page, on every format, this one included.
     m.map_block(
-        VIRTUAL_ADDRESS,
+        virtual_cpu(VIRTUAL_ADDRESS),
         physical(PHYSICAL_ADDRESS),
         PageSize::FourKibibytes,
         Flags::user_data(),
     )
     .unwrap();
-    assert!(m.translate(VIRTUAL_ADDRESS).is_some());
+    assert!(m.translate(virtual_cpu(VIRTUAL_ADDRESS)).is_some());
 }
 
 /// **`map_span` maps exactly the pages `map_range` would**, a page head, blocks through the middle
@@ -395,7 +412,7 @@ fn a_span_maps_exactly_its_pages<F: PageFormat>() {
     let blocks = Pool::new(16);
     let mut m = blocks.mapper::<F>(Half::Low);
     m.map_span(
-        virtual_address,
+        virtual_cpu(virtual_address),
         physical(physical_address),
         len,
         Flags::kernel_read_only_data(),
@@ -404,7 +421,7 @@ fn a_span_maps_exactly_its_pages<F: PageFormat>() {
     .unwrap();
     for off in (0..len).step_by(PAGE_SIZE as usize) {
         assert_eq!(
-            m.translate(virtual_address + off),
+            m.translate(virtual_cpu(virtual_address + off)),
             Some((
                 physical(physical_address + off),
                 Flags::kernel_read_only_data()
@@ -413,22 +430,23 @@ fn a_span_maps_exactly_its_pages<F: PageFormat>() {
         );
     }
     assert_eq!(
-        m.translate(virtual_address - PAGE_SIZE),
+        m.translate(virtual_cpu(virtual_address - PAGE_SIZE)),
         None,
         "mapped below the span"
     );
     assert_eq!(
-        m.translate(virtual_address + len),
+        m.translate(virtual_cpu(virtual_address + len)),
         None,
         "mapped above the span"
     );
     // The head is a page, so `unmap` takes it; the first block starts one page later, so `unmap`
     // refuses there. That is the leaf sizes checked directly rather than through `translate`.
     assert_eq!(
-        m.unmap(virtual_address + PAGE_SIZE).map(|_| ()),
+        m.unmap(virtual_cpu(virtual_address + PAGE_SIZE))
+            .map(|_| ()),
         Err(MapError::InsideBlock)
     );
-    let (_, flush) = m.unmap(virtual_address).unwrap();
+    let (_, flush) = m.unmap(virtual_cpu(virtual_address)).unwrap();
     never_installed(flush);
 
     // The same span in pages alone costs strictly more tables: the two blocks' worth of bottom
@@ -436,7 +454,7 @@ fn a_span_maps_exactly_its_pages<F: PageFormat>() {
     let pages = Pool::new(16);
     let mut p = pages.mapper::<F>(Half::Low);
     p.map_span(
-        virtual_address,
+        virtual_cpu(virtual_address),
         physical(physical_address),
         len,
         Flags::kernel_read_only_data(),
@@ -472,7 +490,7 @@ fn skewed_spans_are_mapped_in_pages<F: PageFormat>() {
         let pool = Pool::new(16);
         let mut m = pool.mapper::<F>(Half::Low);
         m.map_span(
-            virtual_address,
+            virtual_cpu(virtual_address),
             physical(physical_address),
             len,
             Flags::kernel_data(),
@@ -481,14 +499,14 @@ fn skewed_spans_are_mapped_in_pages<F: PageFormat>() {
         .unwrap();
         for off in (0..len).step_by(PAGE_SIZE as usize) {
             assert_eq!(
-                m.translate(virtual_address + off),
+                m.translate(virtual_cpu(virtual_address + off)),
                 Some((physical(physical_address + off), Flags::kernel_data())),
                 "virtual_address {virtual_address:#x} physical_address {physical_address:#x} offset {off:#x}"
             );
         }
         // A page, not a block, at the one place a block could have started on either side.
         for off in [0, TWO_MEBIBYTES - PAGE_SIZE] {
-            let (_, flush) = m.unmap(virtual_address + off).unwrap();
+            let (_, flush) = m.unmap(virtual_cpu(virtual_address + off)).unwrap();
             never_installed(flush);
         }
     }
@@ -509,7 +527,7 @@ fn the_largest_size_is_a_ceiling() {
     let two = Pool::new(8);
     let mut m = two.mapper::<Ia32e>(Half::Low);
     m.map_span(
-        VIRTUAL_ADDRESS,
+        virtual_cpu(VIRTUAL_ADDRESS),
         physical(PHYSICAL_ADDRESS),
         ONE_GIBIBYTE,
         Flags::kernel_data(),
@@ -519,7 +537,7 @@ fn the_largest_size_is_a_ceiling() {
     // Root, PDPT, one PD holding 512 blocks.
     assert_eq!(two.used(), 3);
     assert_eq!(
-        m.translate(VIRTUAL_ADDRESS + ONE_GIBIBYTE - 1),
+        m.translate(virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE - 1)),
         Some((
             physical(PHYSICAL_ADDRESS + ONE_GIBIBYTE - 1),
             Flags::kernel_data()
@@ -529,7 +547,7 @@ fn the_largest_size_is_a_ceiling() {
     let one = Pool::new(8);
     let mut g = one.mapper::<Ia32e>(Half::Low);
     g.map_span(
-        VIRTUAL_ADDRESS,
+        virtual_cpu(VIRTUAL_ADDRESS),
         physical(PHYSICAL_ADDRESS),
         ONE_GIBIBYTE,
         Flags::kernel_data(),
@@ -546,7 +564,7 @@ fn a_span_that_is_not_whole_pages_is_refused() {
     let mut m = pool.mapper::<Sv39>(Half::Low);
     assert_eq!(
         m.map_span(
-            VIRTUAL_ADDRESS,
+            virtual_cpu(VIRTUAL_ADDRESS),
             physical(PHYSICAL_ADDRESS),
             PAGE_SIZE + 1,
             Flags::kernel_data(),
@@ -568,13 +586,17 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
     let pool = Pool::new(16);
     let mut m = pool.mapper::<Ia32e>(Half::Low);
     assert_eq!(
-        m.map(top, physical(PHYSICAL_ADDRESS), Flags::user_data()),
+        m.map(
+            virtual_cpu(top),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
         Err(MapError::ReservedPage),
         "the top page of the x86_64 user half was mapped",
     );
     assert_eq!(
         m.map_block(
-            (1 << 47) - TWO_MEBIBYTES,
+            virtual_cpu((1 << 47) - TWO_MEBIBYTES),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
@@ -584,7 +606,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
     );
     assert_eq!(
         m.map_block(
-            (1 << 47) - ONE_GIBIBYTE,
+            virtual_cpu((1 << 47) - ONE_GIBIBYTE),
             physical(PHYSICAL_ADDRESS),
             PageSize::OneGibibyte,
             Flags::user_data()
@@ -593,7 +615,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
     );
     assert_eq!(
         m.map(
-            top - PAGE_SIZE,
+            virtual_cpu(top - PAGE_SIZE),
             physical(PHYSICAL_ADDRESS),
             Flags::user_data()
         ),
@@ -606,7 +628,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
     let mut m = pool.mapper::<Aarch64>(Half::Low);
     assert_eq!(
         m.map(
-            (1 << 48) - PAGE_SIZE,
+            virtual_cpu((1 << 48) - PAGE_SIZE),
             physical(PHYSICAL_ADDRESS),
             Flags::user_data()
         ),
@@ -620,7 +642,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
     let mut m = pool.mapper::<Aarch64>(Half::Low);
     assert_eq!(
         m.map_block(
-            (1 << 48) - TWO_MEBIBYTES,
+            virtual_cpu((1 << 48) - TWO_MEBIBYTES),
             physical(PHYSICAL_ADDRESS),
             PageSize::TwoMebibytes,
             Flags::user_data()
