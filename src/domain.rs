@@ -55,8 +55,9 @@ pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, MapError> {
     Ok(r.size / PAGE_SIZE)
 }
 
-/// **The physical address (PA) of the `i`th whole page of a grant**, which the domain maps at the
-/// equal I/O virtual address (IOVA), since it is an identity map.
+/// **The I/O virtual address (IOVA) of the `i`th whole page of a grant, which is also its physical
+/// address (PA) (the domain is identity).** The answer is the physical page, and the domain maps it
+/// at the equal I/O virtual address.
 /// `None` if `i` does not name a whole page of this region; every add and multiply is checked, so
 /// the enumeration is total for any region and index. Soundness rests on [`grant_pages`] flooring
 /// the count, and the whole-page test below is defense in depth.
