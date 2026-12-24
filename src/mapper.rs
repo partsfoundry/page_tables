@@ -1,6 +1,8 @@
 //! **The shared walk**: descending a format's levels, allocating intermediate tables and writing
 //! a leaf, and why a mapping was refused.
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use super::*;
 
 /// Why [`Mapper::map`] or [`Mapper::unmap`] refused.
@@ -84,11 +86,11 @@ impl core::error::Error for MapError {}
 /// tests pass the identity, since a host allocation's address serves as a physical one.
 pub struct Mapper<A, P, F>
 where
-    A: FnMut() -> Option<u64>,
-    P: Fn(u64) -> *mut PageTable,
+    A: FnMut() -> Option<PhysicalMemoryAddress>,
+    P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
     F: PageFormat,
 {
-    root: u64,
+    root: PhysicalMemoryAddress,
     half: Half,
     allocate_page_frame: A,
     pub(crate) physical_to_pointer: P,
@@ -97,8 +99,8 @@ where
 
 impl<A, P, F> Mapper<A, P, F>
 where
-    A: FnMut() -> Option<u64>,
-    P: Fn(u64) -> *mut PageTable,
+    A: FnMut() -> Option<PhysicalMemoryAddress>,
+    P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
     F: PageFormat,
 {
     /// # Safety
@@ -112,7 +114,7 @@ where
     /// undefined behavior. A misaligned frame is refused with [`MapError::Misaligned`] before it is
     /// touched; the rest the mapper cannot check.
     pub unsafe fn new(
-        root: u64,
+        root: PhysicalMemoryAddress,
         half: Half,
         allocate_page_frame: A,
         physical_to_pointer: P,
@@ -129,7 +131,7 @@ where
     /// Take a frame from the allocator and zero it, before it becomes reachable by the hardware, or
     /// the walk reads whatever garbage was in RAM and follows it. A misaligned frame is refused
     /// before it is written through.
-    fn fresh_table(&mut self) -> Result<u64, MapError> {
+    fn fresh_table(&mut self) -> Result<PhysicalMemoryAddress, MapError> {
         let new = (self.allocate_page_frame)().ok_or(MapError::OutOfPageFrames)?;
         if !new.is_multiple_of(PAGE_SIZE) {
             return Err(MapError::Misaligned);
@@ -143,7 +145,7 @@ where
     }
 
     /// The physical address of the top-level table.
-    pub fn root(&self) -> u64 {
+    pub fn root(&self) -> PhysicalMemoryAddress {
         self.root
     }
 
@@ -161,28 +163,36 @@ where
     ///
     /// ```
     /// # use std::cell::RefCell;
+    /// # use memory_address_kinds::PhysicalMemoryAddress;
     /// # use page_tables::{Aarch64, Flags, Half, MapError, Mapper, PageTable};
     /// # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
     /// # let mut fresh = || {
     /// #     let p = Box::into_raw(Box::new(PageTable::new()));
     /// #     tables.borrow_mut().push(p);
-    /// #     p as u64
+    /// #     PhysicalMemoryAddress::new(p as u64)
     /// # };
     /// # let root = fresh();
-    /// # let to_ptr = (|physical_address: u64| physical_address as *mut PageTable) as fn(u64) -> *mut PageTable;
+    /// # let to_ptr = (|physical_address: PhysicalMemoryAddress| physical_address.get() as *mut PageTable) as fn(PhysicalMemoryAddress) -> *mut PageTable;
     /// # // SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table, and these "physical" addresses ARE
     /// # // host addresses, so the identity cast is the transform.
-    /// # let mut m: Mapper<_, fn(u64) -> *mut PageTable, Aarch64> =
+    /// # let mut m: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
     /// #     unsafe { Mapper::new(root, Half::Low, || Some(fresh()), to_ptr) };
     /// // A user text page. There is no writable-and-executable constructor to pass here at all.
-    /// m.map(0x40_0000, 0x4000_0000, Flags::user_code()).unwrap();
+    /// m.map(0x40_0000, PhysicalMemoryAddress::new(0x4000_0000), Flags::user_code()).unwrap();
     /// let (physical_address, flags) = m.translate(0x40_0000).unwrap();
-    /// assert!(physical_address == 0x4000_0000 && flags.is_user_executable() && !flags.is_writable());
+    /// assert!(physical_address.get() == 0x4000_0000 && flags.is_user_executable() && !flags.is_writable());
     ///
     /// // Overwriting a live mapping would go valid to valid and leak the old frame: refused.
-    /// assert_eq!(m.map(0x40_0000, 0x5000_0000, Flags::user_data()), Err(MapError::AlreadyMapped));
+    /// assert_eq!(
+    ///     m.map(0x40_0000, PhysicalMemoryAddress::new(0x5000_0000), Flags::user_data()),
+    ///     Err(MapError::AlreadyMapped),
+    /// );
     /// // A kernel address in user tables is a mapping the CPU would never consult.
-    /// let kernel = m.map(0xffff_0000_0000_0000, 0x4000_0000, Flags::kernel_data());
+    /// let kernel = m.map(
+    ///     0xffff_0000_0000_0000,
+    ///     PhysicalMemoryAddress::new(0x4000_0000),
+    ///     Flags::kernel_data(),
+    /// );
     /// assert_eq!(kernel, Err(MapError::WrongHalf));
     /// # drop(m); // the mapper borrows the tables; it goes first
     /// # for p in tables.borrow_mut().drain(..) {
@@ -193,7 +203,7 @@ where
     pub fn map(
         &mut self,
         virtual_address: u64,
-        physical_address: u64,
+        physical_address: PhysicalMemoryAddress,
         flags: Flags,
     ) -> Result<(), MapError> {
         // The hardware selects the table set from the top bits before it touches an index, so
@@ -258,7 +268,7 @@ where
     pub fn map_block(
         &mut self,
         virtual_address: u64,
-        physical_address: u64,
+        physical_address: PhysicalMemoryAddress,
         size: PageSize,
         flags: Flags,
     ) -> Result<(), MapError> {
@@ -319,7 +329,7 @@ where
     pub fn map_span(
         &mut self,
         virtual_address: u64,
-        physical_address: u64,
+        physical_address: PhysicalMemoryAddress,
         len: u64,
         flags: Flags,
         largest: PageSize,
@@ -337,11 +347,16 @@ where
         while done < len {
             let size = PageSize::largest_fitting(
                 virtual_address + done,
-                physical_address + done,
+                PhysicalMemoryAddress::new(physical_address.get() + done),
                 len - done,
                 largest,
             );
-            self.map_block(virtual_address + done, physical_address + done, size, flags)?;
+            self.map_block(
+                virtual_address + done,
+                PhysicalMemoryAddress::new(physical_address.get() + done),
+                size,
+                flags,
+            )?;
             done += size.size_bytes();
         }
         Ok(())
@@ -352,7 +367,7 @@ where
     pub fn map_range(
         &mut self,
         virtual_address: u64,
-        physical_address: u64,
+        physical_address: PhysicalMemoryAddress,
         count: u64,
         flags: Flags,
     ) -> Result<(), MapError> {
@@ -365,7 +380,7 @@ where
         for i in 0..count {
             self.map(
                 virtual_address + i * PAGE_SIZE,
-                physical_address + i * PAGE_SIZE,
+                PhysicalMemoryAddress::new(physical_address.get() + i * PAGE_SIZE),
                 flags,
             )?;
         }
@@ -382,25 +397,26 @@ where
     ///
     /// ```
     /// # use std::cell::RefCell;
+    /// # use memory_address_kinds::PhysicalMemoryAddress;
     /// # use page_tables::{Aarch64, Flags, Half, MapError, Mapper, PageTable};
     /// # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
     /// # let mut fresh = || {
     /// #     let p = Box::into_raw(Box::new(PageTable::new()));
     /// #     tables.borrow_mut().push(p);
-    /// #     p as u64
+    /// #     PhysicalMemoryAddress::new(p as u64)
     /// # };
     /// # let root = fresh();
-    /// # let to_ptr = (|physical_address: u64| physical_address as *mut PageTable) as fn(u64) -> *mut PageTable;
+    /// # let to_ptr = (|physical_address: PhysicalMemoryAddress| physical_address.get() as *mut PageTable) as fn(PhysicalMemoryAddress) -> *mut PageTable;
     /// # // SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table, and these "physical" addresses ARE
     /// # // host addresses, so the identity cast is the transform.
-    /// # let mut m: Mapper<_, fn(u64) -> *mut PageTable, Aarch64> =
+    /// # let mut m: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
     /// #     unsafe { Mapper::new(root, Half::Low, || Some(fresh()), to_ptr) };
-    /// # m.map(0x40_0000, 0x4000_0000, Flags::user_code()).unwrap();
+    /// # m.map(0x40_0000, PhysicalMemoryAddress::new(0x4000_0000), Flags::user_code()).unwrap();
     /// let (freed, flush) = m.unmap(0x40_0000).unwrap();
-    /// assert_eq!(freed, 0x4000_0000);
+    /// assert_eq!(freed.get(), 0x4000_0000);
     /// flush.flush(|virtual_address| assert_eq!(virtual_address, 0x40_0000)); // the kernel's `tlbi vaae1is` goes here
     /// assert!(m.translate(0x40_0000).is_none());
-    /// m.map(0x40_0000, 0x5000_0000, Flags::user_data()).unwrap(); // free again
+    /// m.map(0x40_0000, PhysicalMemoryAddress::new(0x5000_0000), Flags::user_data()).unwrap(); // free again
     /// # let _ = MapError::AlreadyMapped;
     /// # drop(m); // the mapper borrows the tables; it goes first
     /// # for p in tables.borrow_mut().drain(..) {
@@ -411,7 +427,7 @@ where
     pub fn unmap(
         &mut self,
         virtual_address: u64,
-    ) -> Result<(u64, TranslationLookasideBufferFlush), MapError> {
+    ) -> Result<(PhysicalMemoryAddress, TranslationLookasideBufferFlush), MapError> {
         if !F::is_in_half(self.half, virtual_address) {
             return Err(MapError::WrongHalf);
         }
@@ -467,7 +483,7 @@ where
     pub fn unlink_table(
         &mut self,
         virtual_address: u64,
-        table: u64,
+        table: PhysicalMemoryAddress,
     ) -> Option<(u64, u64, TranslationLookasideBufferFlush)> {
         if !F::is_in_half(self.half, virtual_address) {
             return None;
@@ -503,7 +519,7 @@ where
     /// Walk the tables and report what a virtual address actually maps to. This is what the hardware
     /// does on every access, in silicon, and it is worth having in software: it is the only way to
     /// *check* that the tables say what you think they say.
-    pub fn translate(&self, virtual_address: u64) -> Option<(u64, Flags)> {
+    pub fn translate(&self, virtual_address: u64) -> Option<(PhysicalMemoryAddress, Flags)> {
         if !F::is_in_half(self.half, virtual_address) {
             return None;
         }
@@ -522,8 +538,11 @@ where
                 // The walk ends early: this entry maps the whole span it covers. The span is
                 // what the remaining index bits and the page offset address, together.
                 let span = PAGE_SIZE << (9 * (F::LEVELS - 1 - level));
-                let base = F::entry_physical_address(entry) & !(span - 1);
-                return Some((base + (virtual_address & (span - 1)), F::leaf_flags(entry)));
+                let base = F::entry_physical_address(entry).get() & !(span - 1);
+                return Some((
+                    PhysicalMemoryAddress::new(base + (virtual_address & (span - 1))),
+                    F::leaf_flags(entry),
+                ));
             }
             table_physical_address = F::entry_physical_address(entry);
         }
@@ -538,7 +557,7 @@ where
 
         let offset = virtual_address % PAGE_SIZE;
         Some((
-            F::entry_physical_address(entry) + offset,
+            PhysicalMemoryAddress::new(F::entry_physical_address(entry).get() + offset),
             F::leaf_flags(entry),
         ))
     }
@@ -554,12 +573,21 @@ where
     /// handler would fault the kernel; the caller says which frames are safe to read.
     ///
     /// Name: ratified 2026-11-20 (UTC).
-    pub fn walk(&self, virtual_address: u64, readable: impl Fn(u64) -> bool) -> Walk {
+    pub fn walk(
+        &self,
+        virtual_address: u64,
+        readable: impl Fn(PhysicalMemoryAddress) -> bool,
+    ) -> Walk {
         const {
             assert!(F::LEVELS <= MAXIMUM_WALK);
         }
+        const NO_STEP: WalkStep = WalkStep {
+            table: PhysicalMemoryAddress::new(0),
+            index: 0,
+            entry: 0,
+        };
         let mut walk = Walk {
-            steps: [WalkStep::default(); MAXIMUM_WALK],
+            steps: [NO_STEP; MAXIMUM_WALK],
             step_count: 0,
             end: WalkEnd::OtherHalf,
         };
@@ -604,10 +632,10 @@ const MAXIMUM_WALK: usize = 5;
 /// One level of a [`Walk`]: the table read, the index read at, and the raw entry found there.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkStep {
     /// The table's physical address.
-    pub table: u64,
+    pub table: PhysicalMemoryAddress,
     /// The index the address selects in it.
     pub index: usize,
     /// The entry, raw, in the format's encoding.
@@ -626,7 +654,7 @@ pub enum WalkEnd {
     /// The last step's entry is not present.
     NotPresent,
     /// The next table, at this physical address, was refused by the caller's `readable`.
-    Unreadable(u64),
+    Unreadable(PhysicalMemoryAddress),
     /// The address is in the other half, so this mapper's tables never see it. No steps.
     OtherHalf,
 }

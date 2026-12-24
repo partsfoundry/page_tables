@@ -9,6 +9,8 @@
 //! └──────────┴──────────┴──────────┴──────────┴────────────┘
 //! ```
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use crate::{
     ACCESS_DEVICE, ACCESS_GLOBAL, ACCESS_KERNEL_EXEC, ACCESS_USER, ACCESS_USER_EXEC, ACCESS_WRITE,
     Flags, PageFormat, PageSize,
@@ -157,18 +159,20 @@ impl PageFormat for Aarch64 {
         entry & VALID != 0
     }
 
-    fn entry_physical_address(entry: u64) -> u64 {
-        entry & PHYSICAL_ADDRESS_MASK
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(entry & PHYSICAL_ADDRESS_MASK)
     }
 
-    fn table_entry(physical_address: u64, _level: usize) -> u64 {
+    fn table_entry(physical_address: PhysicalMemoryAddress, _level: usize) -> u64 {
+        let physical_address = physical_address.get();
         // A table descriptor: address plus valid/table bits, no attributes. Permissions on an
         // intermediate table would be an additional restriction on everything beneath it; we want
         // the leaf to be the single source of truth.
         (physical_address & PHYSICAL_ADDRESS_MASK) | TABLE_OR_PAGE | VALID
     }
 
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+        let physical_address = physical_address.get();
         // At L3, `0b11` means PAGE, not TABLE. Same bits, different meaning by level.
         (physical_address & PHYSICAL_ADDRESS_MASK) | Self::attributes(flags) | TABLE_OR_PAGE | VALID
     }
@@ -201,11 +205,15 @@ impl PageFormat for Aarch64 {
     /// block's own alignment: below it, an L2 block's bits `[20:12]` and an L1 block's `[29:12]` are
     /// `RES0`. (An L0 block would be 512 GiB and does not exist with a 4 KiB granule, which
     /// [`PageSize`] cannot name anyway.)
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64> {
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64> {
         match size {
             PageSize::FourKibibytes => Some(Self::leaf_entry(physical_address, flags)),
             PageSize::TwoMebibytes | PageSize::OneGibibyte => Some(
-                (physical_address & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
+                (physical_address.get() & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
                     | Self::attributes(flags)
                     | VALID,
             ),
@@ -222,6 +230,10 @@ impl PageFormat for Aarch64 {
 mod tests {
     use super::*;
 
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
+
     /// **Every leaf sets the Access Flag.** If AF is clear, the first access to the page faults
     /// instead of succeeding, and the fault looks nothing like "you forgot a bit", which is the most
     /// common aarch64 paging bug. The bit lives in the format now, so the test does too.
@@ -235,7 +247,7 @@ mod tests {
             Flags::user_code(),
             Flags::user_data(),
         ] {
-            let leaf = Aarch64::leaf_entry(0x4000_0000, flags);
+            let leaf = Aarch64::leaf_entry(physical(0x4000_0000), flags);
             assert_ne!(leaf & AF, 0, "AF not set in {flags:?}");
         }
     }
@@ -245,7 +257,7 @@ mod tests {
     /// a side effect).
     #[test]
     fn device_memory_encodes_the_device_mair_slot() {
-        let leaf = Aarch64::leaf_entry(0x0900_0000, Flags::device());
+        let leaf = Aarch64::leaf_entry(physical(0x0900_0000), Flags::device());
         assert_eq!(
             (leaf >> 2) & 0b111,
             memory_attribute_indirection::DEVICE,
@@ -277,9 +289,9 @@ mod tests {
     /// meant as a table pointer.
     #[test]
     fn a_descriptor_carries_the_table_or_page_bit_as_well_as_valid() {
-        assert_eq!(Aarch64::table_entry(0x4000_0000, 0) & 0b11, 0b11);
+        assert_eq!(Aarch64::table_entry(physical(0x4000_0000), 0) & 0b11, 0b11);
         assert_eq!(
-            Aarch64::leaf_entry(0x4000_0000, Flags::kernel_data()) & 0b11,
+            Aarch64::leaf_entry(physical(0x4000_0000), Flags::kernel_data()) & 0b11,
             0b11,
         );
     }
@@ -291,9 +303,9 @@ mod tests {
     /// so the round-trip below is blind to these bits.
     #[test]
     fn normal_memory_is_inner_shareable_and_device_memory_is_not() {
-        let normal = Aarch64::leaf_entry(0x4000_0000, Flags::kernel_data());
+        let normal = Aarch64::leaf_entry(physical(0x4000_0000), Flags::kernel_data());
         assert_eq!((normal >> 8) & 0b11, 0b11, "normal memory is not shareable");
-        let device = Aarch64::leaf_entry(0x0900_0000, Flags::device());
+        let device = Aarch64::leaf_entry(physical(0x0900_0000), Flags::device());
         assert_eq!((device >> 8) & 0b11, 0, "device memory took a shareability");
     }
 
@@ -311,8 +323,8 @@ mod tests {
             Flags::user_data(),
             Flags::user_device(),
         ] {
-            let leaf = Aarch64::leaf_entry(0x4000_0000, flags);
-            assert_eq!(Aarch64::entry_physical_address(leaf), 0x4000_0000);
+            let leaf = Aarch64::leaf_entry(physical(0x4000_0000), flags);
+            assert_eq!(Aarch64::entry_physical_address(leaf).get(), 0x4000_0000);
             assert_eq!(
                 Aarch64::leaf_flags(leaf),
                 flags,
@@ -328,8 +340,8 @@ mod tests {
     #[test]
     fn write_combining_is_encoded_as_device_memory() {
         assert_eq!(
-            Aarch64::leaf_entry(0x1000_0000, Flags::write_combining()),
-            Aarch64::leaf_entry(0x1000_0000, Flags::device()),
+            Aarch64::leaf_entry(physical(0x1000_0000), Flags::write_combining()),
+            Aarch64::leaf_entry(physical(0x1000_0000), Flags::device()),
         );
     }
 }
@@ -431,7 +443,7 @@ mod verification {
         let i: usize = kani::any();
         kani::assume(i < all.len());
 
-        let leaf = Aarch64::leaf_entry(physical_address, all[i]);
+        let leaf = Aarch64::leaf_entry(PhysicalMemoryAddress::new(physical_address), all[i]);
         assert!(leaf & (1 << 7) != 0 || (leaf & (1 << 53) != 0 && leaf & (1 << 54) != 0));
     }
 
@@ -454,7 +466,7 @@ mod verification {
         kani::assume(i < all.len());
         let flags = all[i];
 
-        let block = Aarch64::block_entry(physical_address, flags, size)
+        let block = Aarch64::block_entry(PhysicalMemoryAddress::new(physical_address), flags, size)
             .expect("aarch64 encodes both sizes");
         assert_eq!(
             block & physical_address_mask,
@@ -477,7 +489,7 @@ mod verification {
     fn a_table_entry_is_never_a_block() {
         let physical_address: u64 = kani::any();
         assert!(!Aarch64::is_block(Aarch64::table_entry(
-            physical_address,
+            PhysicalMemoryAddress::new(physical_address),
             0
         )));
     }
@@ -497,7 +509,7 @@ mod verification {
         kani::assume(i < all.len());
         let flags = all[i];
 
-        let leaf = Aarch64::leaf_entry(physical_address, flags);
+        let leaf = Aarch64::leaf_entry(PhysicalMemoryAddress::new(physical_address), flags);
         // **The address field read out of the word, not through `entry_physical_address`**: a
         // harness that states its property through the function under test cannot see that
         // function break.
@@ -516,7 +528,10 @@ mod verification {
             "the address left bits 12..48 of the descriptor"
         );
         assert_eq!(leaf & 0b11, 0b11, "a leaf must be a valid page descriptor");
-        assert_eq!(Aarch64::entry_physical_address(leaf), physical_address);
+        assert_eq!(
+            Aarch64::entry_physical_address(leaf).get(),
+            physical_address
+        );
         // Write-combining is encoded as device memory here, so it decodes as device.
         assert_eq!(Aarch64::leaf_flags(leaf), flags.without_write_combining());
     }

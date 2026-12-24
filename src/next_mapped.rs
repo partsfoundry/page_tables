@@ -8,6 +8,8 @@
 //! address it was given up to the one it names, and a later call resumes there. OpenBSD's
 //! `sysctl(KERN_PROC_VMMAP)` resumes the same way, from the start address the caller hands back.
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use super::*;
 
 /// What [`Mapper::next_mapped`] found at or above the address it was given.
@@ -43,10 +45,10 @@ pub enum NextMapped {
 /// `cursor` must be page-aligned, in the low half, and at or below
 /// [`PageFormat::LOW_HALF_MAPPING_END`]; the end itself answers [`NextMapped::End`].
 pub(crate) fn next_mapped_in<F: PageFormat>(
-    root: u64,
+    root: PhysicalMemoryAddress,
     cursor: u64,
     budget: usize,
-    mut read: impl FnMut(u64, usize) -> u64,
+    mut read: impl FnMut(PhysicalMemoryAddress, usize) -> u64,
 ) -> Result<NextMapped, MapError> {
     // The end can lie one past the half itself (aarch64's is 2^48), so it is answered first.
     if cursor == F::LOW_HALF_MAPPING_END {
@@ -63,7 +65,7 @@ pub(crate) fn next_mapped_in<F: PageFormat>(
     }
     let budget = budget.max(F::LEVELS);
     // The table read at each level on the way down to `virtual_address`; `tables[0]` is the root.
-    let mut tables = [0u64; MAXIMUM_LEVELS];
+    let mut tables = [PhysicalMemoryAddress::new(0); MAXIMUM_LEVELS];
     tables[0] = root;
     let mut level = 0;
     let mut virtual_address = cursor;
@@ -105,8 +107,8 @@ const MAXIMUM_LEVELS: usize = 4;
 
 impl<A, P, F> Mapper<A, P, F>
 where
-    A: FnMut() -> Option<u64>,
-    P: Fn(u64) -> *mut PageTable,
+    A: FnMut() -> Option<PhysicalMemoryAddress>,
+    P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
     F: PageFormat,
 {
     #[doc = include_str!("next_mapped/next_mapped.md")]
@@ -134,13 +136,17 @@ mod verification {
     use super::*;
 
     /// The entry at `index` of the table at `table`, in a world of eight words.
-    fn read(words: &[u64; 8], table: u64, index: usize) -> u64 {
-        words[((table >> 12) as usize ^ index) & 7]
+    fn read(words: &[u64; 8], table: PhysicalMemoryAddress, index: usize) -> u64 {
+        words[((table.get() >> 12) as usize ^ index) & 7]
     }
 
     /// Does `virtual_address` translate, by the format's own levels, in the same world? Written
     /// apart from the walk under proof, so it is a reference rather than a restatement.
-    fn translates<F: PageFormat>(words: &[u64; 8], root: u64, virtual_address: u64) -> bool {
+    fn translates<F: PageFormat>(
+        words: &[u64; 8],
+        root: PhysicalMemoryAddress,
+        virtual_address: u64,
+    ) -> bool {
         let mut table = root;
         for level in 0..F::LEVELS {
             let entry = read(words, table, F::index(virtual_address, level));
@@ -168,7 +174,7 @@ mod verification {
     #[kani::unwind(12)]
     fn a_call_reads_at_most_its_budget() {
         let words: [u64; 8] = kani::any();
-        let root: u64 = kani::any();
+        let root = PhysicalMemoryAddress::new(kani::any());
         let cursor = any_cursor::<Aarch64>();
         let budget: usize = kani::any();
         kani::assume((Aarch64::LEVELS..=7).contains(&budget));
@@ -187,7 +193,7 @@ mod verification {
     #[kani::unwind(12)]
     fn a_gap_has_nothing_mapped_below_its_resume() {
         let words: [u64; 8] = kani::any();
-        let root: u64 = kani::any();
+        let root = PhysicalMemoryAddress::new(kani::any());
         let cursor = any_cursor::<Aarch64>();
         let budget: usize = kani::any();
         kani::assume(budget <= 7);
@@ -217,6 +223,10 @@ mod tests {
 
     use super::*;
 
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
+
     /// Real tables in host memory, `Mapper`'s own doctest harness, for format `F`.
     struct Tables {
         frames: RefCell<Vec<*mut PageTable>>,
@@ -229,18 +239,23 @@ mod tests {
             }
         }
 
-        fn fresh(&self) -> u64 {
+        fn fresh(&self) -> PhysicalMemoryAddress {
             let p = Box::into_raw(Box::new(PageTable::new()));
             self.frames.borrow_mut().push(p);
-            p as u64
+            PhysicalMemoryAddress::new(p as u64)
         }
 
         #[allow(clippy::type_complexity)] // the allocator is an opaque closure borrowing `self`.
         fn mapper<F: PageFormat>(
             &self,
-        ) -> Mapper<impl FnMut() -> Option<u64> + '_, fn(u64) -> *mut PageTable, F> {
+        ) -> Mapper<
+            impl FnMut() -> Option<PhysicalMemoryAddress> + '_,
+            fn(PhysicalMemoryAddress) -> *mut PageTable,
+            F,
+        > {
             let root = self.fresh();
-            let to_pointer = (|a: u64| a as *mut PageTable) as fn(u64) -> *mut PageTable;
+            let to_pointer = (|a: PhysicalMemoryAddress| a.get() as *mut PageTable)
+                as fn(PhysicalMemoryAddress) -> *mut PageTable;
             // SAFETY: a fresh zeroed aligned root; host addresses stand for physical ones.
             unsafe { Mapper::new(root, Half::Low, move || Some(self.fresh()), to_pointer) }
         }
@@ -259,8 +274,8 @@ mod tests {
     /// number of calls it took.
     fn listing<A, P, F>(m: &Mapper<A, P, F>, budget: usize) -> (Vec<(u64, Flags)>, usize)
     where
-        A: FnMut() -> Option<u64>,
-        P: Fn(u64) -> *mut PageTable,
+        A: FnMut() -> Option<PhysicalMemoryAddress>,
+        P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
         F: PageFormat,
     {
         let (mut cursor, mut pages, mut calls) = (0, Vec::new(), 0);
@@ -302,7 +317,7 @@ mod tests {
         for &(virtual_address, flags) in wanted.iter().rev() {
             m.map(
                 virtual_address,
-                0x8000_0000 + virtual_address % 0x1000_0000,
+                physical(0x8000_0000 + virtual_address % 0x1000_0000),
                 flags,
             )
             .unwrap();
@@ -328,7 +343,8 @@ mod tests {
     fn the_budget_counts_the_descent_and_never_falls_below_it() {
         let tables = Tables::new();
         let mut m = tables.mapper::<Aarch64>();
-        m.map(0x40_0000, 0x8000_0000, Flags::user_data()).unwrap();
+        m.map(0x40_0000, physical(0x8000_0000), Flags::user_data())
+            .unwrap();
         for budget in [0, 1, 3, 4] {
             assert!(
                 matches!(
@@ -355,15 +371,17 @@ mod tests {
         let tables = Tables::new();
         let mut m = tables.mapper::<Sv39>();
         // Builds the tables down to the 2 MiB span holding 0x20_0000, then empties it.
-        m.map(0x20_0000, 0x8000_0000, Flags::user_data()).unwrap();
+        m.map(0x20_0000, physical(0x8000_0000), Flags::user_data())
+            .unwrap();
         m.unmap(0x20_0000).unwrap().1.flush(|_| {});
-        m.map(0x40_0000, 0x8000_0000, Flags::user_data()).unwrap();
+        m.map(0x40_0000, physical(0x8000_0000), Flags::user_data())
+            .unwrap();
         for budget in [3, 4, 5, 100, 512] {
             let reads = RefCell::new(0usize);
             let found = next_mapped_in::<Sv39>(m.root(), 0x20_0000, budget, |table, index| {
                 *reads.borrow_mut() += 1;
                 // SAFETY: as in `next_mapped`.
-                unsafe { (*(table as *mut PageTable)).entries[index] }
+                unsafe { (*(table.get() as *mut PageTable)).entries[index] }
             })
             .unwrap();
             assert!(
@@ -382,9 +400,11 @@ mod tests {
     fn a_gap_resumes_where_it_stopped() {
         let tables = Tables::new();
         let mut m = tables.mapper::<Aarch64>();
-        m.map(0x20_0000, 0x8000_0000, Flags::user_data()).unwrap();
+        m.map(0x20_0000, physical(0x8000_0000), Flags::user_data())
+            .unwrap();
         m.unmap(0x20_0000).unwrap().1.flush(|_| {});
-        m.map(0x40_0000, 0x8000_0000, Flags::user_code()).unwrap();
+        m.map(0x40_0000, physical(0x8000_0000), Flags::user_code())
+            .unwrap();
         // Three reads down, then 509 empty leaf slots of the emptied table's 512.
         let Ok(NextMapped::Gap { resume }) = m.next_mapped(0x20_0000, 512) else {
             panic!("an empty table of 512 slots fitted in one call of 512 reads");
@@ -437,7 +457,8 @@ mod tests {
             Err(MapError::WrongHalf)
         );
         let root = tables.fresh();
-        let to_pointer = (|a: u64| a as *mut PageTable) as fn(u64) -> *mut PageTable;
+        let to_pointer = (|a: PhysicalMemoryAddress| a.get() as *mut PageTable)
+            as fn(PhysicalMemoryAddress) -> *mut PageTable;
         // SAFETY: as in `Tables::mapper`.
         let high: Mapper<_, _, Ia32e> =
             unsafe { Mapper::new(root, Half::High, || None, to_pointer) };
@@ -452,7 +473,7 @@ mod tests {
         let mut m = tables.mapper::<Aarch64>();
         m.map_block(
             0x20_0000,
-            0x8000_0000,
+            physical(0x8000_0000),
             PageSize::TwoMebibytes,
             Flags::user_data(),
         )

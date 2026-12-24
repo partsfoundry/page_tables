@@ -1,5 +1,7 @@
 //! **Page sizes**: the 4 KiB base page and the block sizes a leaf may map.
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 /// 4 KiB, the smallest leaf every format here maps, and the unit every table is.
 pub const PAGE_SIZE: u64 = 4096;
 
@@ -59,10 +61,11 @@ impl PageSize {
     /// than a page; the caller is the one that knows a span must be page-aligned and whole.
     pub const fn largest_fitting(
         virtual_address: u64,
-        physical_address: u64,
+        physical_address: PhysicalMemoryAddress,
         remaining: u64,
         largest: PageSize,
     ) -> PageSize {
+        let physical_address = physical_address.get();
         // Written out rather than looped over `ALL`, so the proof below is over straight-line
         // arithmetic. Every size is a power of two, so alignment is a mask test, not a division.
         const fn fits(

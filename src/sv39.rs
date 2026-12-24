@@ -9,6 +9,8 @@
 //! └──────────┴──────────┴──────────┴────────────┘
 //! ```
 
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use crate::{
     ACCESS_DEVICE, ACCESS_GLOBAL, ACCESS_KERNEL_EXEC, ACCESS_USER, ACCESS_USER_EXEC, ACCESS_WRITE,
     Flags, PageFormat, PageSize,
@@ -88,16 +90,18 @@ impl PageFormat for Sv39 {
         entry & V != 0
     }
 
-    fn entry_physical_address(entry: u64) -> u64 {
-        ((entry >> PPN_SHIFT) & PPN_MASK) << 12
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(((entry >> PPN_SHIFT) & PPN_MASK) << 12)
     }
 
-    fn table_entry(physical_address: u64, _level: usize) -> u64 {
+    fn table_entry(physical_address: PhysicalMemoryAddress, _level: usize) -> u64 {
+        let physical_address = physical_address.get();
         // A pointer PTE: PPN plus V, and R=W=X=0 (that zero is what marks it a pointer, not a leaf).
         (((physical_address >> 12) & PPN_MASK) << PPN_SHIFT) | V
     }
 
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
+        let physical_address = physical_address.get();
         (((physical_address >> 12) & PPN_MASK) << PPN_SHIFT) | V | Self::attributes(flags)
     }
 
@@ -130,9 +134,13 @@ impl PageFormat for Sv39 {
     /// a higher level**, since Sv39 marks a leaf by R/W/X rather than by position. What changes is
     /// the PPN: its low 9 (megapage) or 18 (gigapage) bits must be zero, or the hardware raises a
     /// misaligned-superpage page fault, so the address is masked to the block's alignment.
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64> {
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64> {
         Some(Self::leaf_entry(
-            physical_address & !(size.size_bytes() - 1),
+            PhysicalMemoryAddress::new(physical_address.get() & !(size.size_bytes() - 1)),
             flags,
         ))
     }
@@ -221,16 +229,16 @@ impl PageFormat for Sv39Mae {
         Sv39::is_present(entry)
     }
 
-    fn entry_physical_address(entry: u64) -> u64 {
+    fn entry_physical_address(entry: u64) -> PhysicalMemoryAddress {
         // The PPN mask already stops at bit 53, so the memory type cannot leak into the address.
         Sv39::entry_physical_address(entry)
     }
 
-    fn table_entry(physical_address: u64, level: usize) -> u64 {
+    fn table_entry(physical_address: PhysicalMemoryAddress, level: usize) -> u64 {
         Sv39::table_entry(physical_address, level)
     }
 
-    fn leaf_entry(physical_address: u64, flags: Flags) -> u64 {
+    fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
         Sv39::leaf_entry(physical_address, flags) | Self::memory_type(flags)
     }
 
@@ -238,7 +246,11 @@ impl PageFormat for Sv39Mae {
         Sv39::leaf_flags(entry & !MAE_MASK)
     }
 
-    fn block_entry(physical_address: u64, flags: Flags, size: PageSize) -> Option<u64> {
+    fn block_entry(
+        physical_address: PhysicalMemoryAddress,
+        flags: Flags,
+        size: PageSize,
+    ) -> Option<u64> {
         Some(Sv39::block_entry(physical_address, flags, size)? | Self::memory_type(flags))
     }
 
@@ -250,6 +262,10 @@ impl PageFormat for Sv39Mae {
 #[cfg(test)]
 mod mae_tests {
     use super::*;
+
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
 
     const ALL: [Flags; 8] = [
         Flags::kernel_code(),
@@ -273,11 +289,11 @@ mod mae_tests {
             } else {
                 0x7000_0000_0000_0000
             };
-            let leaf = Sv39Mae::leaf_entry(0xff_e701_4000, flags);
+            let leaf = Sv39Mae::leaf_entry(physical(0xff_e701_4000), flags);
             assert_eq!(leaf >> 59 << 59, want, "{flags:?}");
             assert_eq!(Sv39Mae::memory_type_of(leaf), want, "{flags:?}");
             for size in [PageSize::TwoMebibytes, PageSize::OneGibibyte] {
-                let block = Sv39Mae::block_entry(0x8000_0000, flags, size).unwrap();
+                let block = Sv39Mae::block_entry(physical(0x8000_0000), flags, size).unwrap();
                 assert_eq!(block >> 59 << 59, want, "{flags:?} block");
             }
         }
@@ -289,9 +305,15 @@ mod mae_tests {
     fn below_the_memory_type_it_is_sv39() {
         for flags in ALL {
             for physical_address in [0, 0x8020_0000, 0xff_e701_4000, 0x3_ffff_f000] {
-                let leaf = Sv39Mae::leaf_entry(physical_address, flags);
-                assert_eq!(leaf & !MAE_MASK, Sv39::leaf_entry(physical_address, flags));
-                assert_eq!(Sv39Mae::entry_physical_address(leaf), physical_address);
+                let leaf = Sv39Mae::leaf_entry(physical(physical_address), flags);
+                assert_eq!(
+                    leaf & !MAE_MASK,
+                    Sv39::leaf_entry(physical(physical_address), flags)
+                );
+                assert_eq!(
+                    Sv39Mae::entry_physical_address(leaf).get(),
+                    physical_address
+                );
                 assert_eq!(Sv39Mae::leaf_flags(leaf), flags);
                 assert!(Sv39Mae::is_block(leaf));
             }
@@ -302,8 +324,8 @@ mod mae_tests {
     /// attributes, and builds its pointer entries without them.
     #[test]
     fn a_pointer_carries_no_memory_type() {
-        let e = Sv39Mae::table_entry(0x8100_0000, 0);
-        assert_eq!(e, Sv39::table_entry(0x8100_0000, 0));
+        let e = Sv39Mae::table_entry(physical(0x8100_0000), 0);
+        assert_eq!(e, Sv39::table_entry(physical(0x8100_0000), 0));
         assert!(Sv39Mae::is_present(e) && !Sv39Mae::is_present(0));
         assert_eq!(Sv39Mae::memory_type_of(e), 0);
         assert!(!Sv39Mae::is_block(e));
@@ -313,6 +335,10 @@ mod mae_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const fn physical(value: u64) -> PhysicalMemoryAddress {
+        PhysicalMemoryAddress::new(value)
+    }
 
     /// **Every leaf is present, readable, and accessed.** V and R make it a valid readable leaf; A
     /// set eagerly avoids an access fault on first touch (the Sv39 analog of aarch64's AF).
@@ -324,7 +350,7 @@ mod tests {
             Flags::user_code(),
             Flags::user_data(),
         ] {
-            let leaf = Sv39::leaf_entry(0x8020_0000, flags);
+            let leaf = Sv39::leaf_entry(physical(0x8020_0000), flags);
             assert_ne!(leaf & V, 0, "not valid: {flags:?}");
             assert_ne!(leaf & R, 0, "not readable: {flags:?}");
             assert_ne!(leaf & A, 0, "accessed bit not set: {flags:?}");
@@ -338,12 +364,12 @@ mod tests {
     #[test]
     fn a_writable_leaf_is_pre_dirtied() {
         assert_ne!(
-            Sv39::leaf_entry(0x8020_0000, Flags::kernel_data()) & D,
+            Sv39::leaf_entry(physical(0x8020_0000), Flags::kernel_data()) & D,
             0,
             "a writable leaf faults on its first store to set D",
         );
         assert_eq!(
-            Sv39::leaf_entry(0x8020_0000, Flags::kernel_code()) & D,
+            Sv39::leaf_entry(physical(0x8020_0000), Flags::kernel_code()) & D,
             0,
             "a read-only page cannot be dirtied",
         );
@@ -352,10 +378,10 @@ mod tests {
     /// **A table-pointer entry has R=W=X=0** (that is what distinguishes it from a leaf) and V=1.
     #[test]
     fn a_table_entry_is_a_pointer_not_a_leaf() {
-        let e = Sv39::table_entry(0x8100_0000, 0);
+        let e = Sv39::table_entry(physical(0x8100_0000), 0);
         assert_ne!(e & V, 0);
         assert_eq!(e & (R | W | X), 0, "a pointer must have R=W=X clear");
-        assert_eq!(Sv39::entry_physical_address(e), 0x8100_0000);
+        assert_eq!(Sv39::entry_physical_address(e).get(), 0x8100_0000);
     }
 
     /// **Every constructor round-trips through encode/decode**, including the RSW device bit.
@@ -371,8 +397,8 @@ mod tests {
             Flags::user_data(),
             Flags::user_device(),
         ] {
-            let leaf = Sv39::leaf_entry(0x8020_0000, flags);
-            assert_eq!(Sv39::entry_physical_address(leaf), 0x8020_0000);
+            let leaf = Sv39::leaf_entry(physical(0x8020_0000), flags);
+            assert_eq!(Sv39::entry_physical_address(leaf).get(), 0x8020_0000);
             assert_eq!(
                 Sv39::leaf_flags(leaf),
                 flags,
@@ -389,7 +415,7 @@ mod tests {
         for bits in [R, W, X, R | W, R | X] {
             assert!(Sv39::is_block(V | bits), "{bits:#x}");
         }
-        assert!(!Sv39::is_block(Sv39::table_entry(0x8020_0000, 0)));
+        assert!(!Sv39::is_block(Sv39::table_entry(physical(0x8020_0000), 0)));
     }
 
     /// **A write-combining request is encoded as plain device memory here**: correct, because
@@ -399,8 +425,8 @@ mod tests {
     #[test]
     fn write_combining_is_encoded_as_device_memory() {
         assert_eq!(
-            Sv39::leaf_entry(0x1000_0000, Flags::write_combining()),
-            Sv39::leaf_entry(0x1000_0000, Flags::device()),
+            Sv39::leaf_entry(physical(0x1000_0000), Flags::write_combining()),
+            Sv39::leaf_entry(physical(0x1000_0000), Flags::device()),
         );
     }
 }
@@ -493,7 +519,7 @@ mod verification {
         let i: usize = kani::any();
         kani::assume(i < all.len());
 
-        let leaf = Sv39::leaf_entry(physical_address, all[i]);
+        let leaf = Sv39::leaf_entry(PhysicalMemoryAddress::new(physical_address), all[i]);
         assert!(leaf & (1 << 2) == 0 || leaf & (1 << 3) == 0);
     }
 
@@ -517,8 +543,8 @@ mod verification {
         kani::assume(i < all.len());
         let flags = all[i];
 
-        let block =
-            Sv39::block_entry(physical_address, flags, size).expect("Sv39 encodes both sizes");
+        let block = Sv39::block_entry(PhysicalMemoryAddress::new(physical_address), flags, size)
+            .expect("Sv39 encodes both sizes");
         // PPN at [53:10] is physical_address[55:12]; read it out of the word by hand.
         let ppn_as_physical_address = ((block >> 10) & 0x0000_0fff_ffff_ffff) << 12;
         assert_eq!(
@@ -541,7 +567,10 @@ mod verification {
     #[kani::proof]
     fn a_table_entry_is_never_a_block() {
         let physical_address: u64 = kani::any();
-        assert!(!Sv39::is_block(Sv39::table_entry(physical_address, 0)));
+        assert!(!Sv39::is_block(Sv39::table_entry(
+            PhysicalMemoryAddress::new(physical_address),
+            0
+        )));
     }
 
     /// Falsification: replayable `falsifications/sv39.verification.the_leaf_keeps_physical_address_and_permissions_apart.patch`
@@ -557,7 +586,7 @@ mod verification {
         kani::assume(i < all.len());
         let flags = all[i];
 
-        let leaf = Sv39::leaf_entry(physical_address, flags);
+        let leaf = Sv39::leaf_entry(PhysicalMemoryAddress::new(physical_address), flags);
         // **The address field read out of the word, not through `entry_physical_address`**: a
         // harness that states its property through the function under test cannot see that
         // function break.
@@ -576,7 +605,7 @@ mod verification {
             "the address left bits 10..54 of the PTE",
         );
         assert_eq!(leaf & 1, 1, "a leaf must have the valid bit set");
-        assert_eq!(Sv39::entry_physical_address(leaf), physical_address);
+        assert_eq!(Sv39::entry_physical_address(leaf).get(), physical_address);
         // Write-combining is encoded as plain device memory here, so it decodes as device.
         assert_eq!(Sv39::leaf_flags(leaf), flags.without_write_combining());
     }

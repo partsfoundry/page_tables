@@ -1,3 +1,5 @@
+use memory_address_kinds::PhysicalMemoryAddress;
+
 use super::*;
 
 /// The three leaf sizes, spelled as literals rather than through [`PageSize::bytes`]: a harness
@@ -35,7 +37,12 @@ fn a_chosen_leaf_is_aligned_and_inside_the_span() {
     kani::assume(remaining >= 0x1000);
     let largest = any_size();
 
-    let size = PageSize::largest_fitting(virtual_address, physical_address, remaining, largest);
+    let size = PageSize::largest_fitting(
+        virtual_address,
+        PhysicalMemoryAddress::new(physical_address),
+        remaining,
+        largest,
+    );
     let bytes = literal_size_bytes(size);
     assert_eq!(
         size.size_bytes(),
@@ -76,7 +83,12 @@ fn the_chosen_leaf_is_the_largest_that_fits() {
             && remaining >= want,
     );
 
-    let size = PageSize::largest_fitting(virtual_address, physical_address, remaining, largest);
+    let size = PageSize::largest_fitting(
+        virtual_address,
+        PhysicalMemoryAddress::new(physical_address),
+        remaining,
+        largest,
+    );
     assert!(
         literal_size_bytes(size) >= want,
         "a fitting larger leaf was passed over"

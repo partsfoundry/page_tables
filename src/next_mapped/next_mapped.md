@@ -10,19 +10,20 @@ Refuses a mapper of the high half and a `cursor` outside the low half or above
 
 ```
 # use std::cell::RefCell;
+# use memory_address_kinds::PhysicalMemoryAddress;
 # use page_tables::{Aarch64, Flags, Half, Mapper, NextMapped, PageTable};
 # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
 # let mut fresh = || {
 #     let p = Box::into_raw(Box::new(PageTable::new()));
 #     tables.borrow_mut().push(p);
-#     p as u64
+#     PhysicalMemoryAddress::new(p as u64)
 # };
 # let root = fresh();
-# let to_ptr = (|physical_address: u64| physical_address as *mut PageTable) as fn(u64) -> *mut PageTable;
+# let to_ptr = (|physical_address: PhysicalMemoryAddress| physical_address.get() as *mut PageTable) as fn(PhysicalMemoryAddress) -> *mut PageTable;
 # // SAFETY: a fresh, zeroed, aligned table; host addresses stand for physical ones.
-# let mut m: Mapper<_, fn(u64) -> *mut PageTable, Aarch64> =
+# let mut m: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
 #     unsafe { Mapper::new(root, Half::Low, || Some(fresh()), to_ptr) };
-m.map(0x40_0000, 0x4000_0000, Flags::user_code()).unwrap();
+m.map(0x40_0000, PhysicalMemoryAddress::new(0x4000_0000), Flags::user_code()).unwrap();
 assert_eq!(
     m.next_mapped(0, 512),
     Ok(NextMapped::Page { virtual_address: 0x40_0000, flags: Flags::user_code() }),
