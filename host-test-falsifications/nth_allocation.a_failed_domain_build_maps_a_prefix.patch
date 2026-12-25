@@ -10,9 +10,9 @@ Expected to fail: assertion (2), "what is left mapped is not a prefix of the req
 
 By hand, from the crate root:
 
-    git apply -p1 falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
+    git apply -p1 host-test-falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
     cargo test --test nth_allocation a_failed_domain_build_maps_a_prefix        # must fail
-    git apply -R -p1 falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
+    git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
 
 Run on 2026-10-04 (UTC), patagonia: red as predicted, green again after the revert.
 

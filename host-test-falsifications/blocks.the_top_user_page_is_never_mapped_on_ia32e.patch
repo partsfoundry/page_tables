@@ -12,9 +12,9 @@ Expected to fail: the first assertion, "the top page of the x86_64 user half was
 
 By hand, from the crate root:
 
-    git apply -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
+    git apply -p1 host-test-falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
     cargo test --test blocks the_top_user_page_is_never_mapped_on_ia32e        # must fail
-    git apply -R -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
+    git apply -R -p1 host-test-falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
 
 diff --git a/src/x86_64.rs b/src/x86_64.rs
 --- a/src/x86_64.rs
