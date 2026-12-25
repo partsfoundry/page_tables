@@ -223,25 +223,25 @@ run from the crate root. Each `cargo test` command must fail, and its output car
 `test result: FAILED`, with the assertion the patch turned red above it:
 
 ```sh
-git apply -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
+git apply -p1 host-test-falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
 cargo test --test blocks the_top_user_page_is_never_mapped_on_ia32e
-git apply -R -p1 falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
+git apply -R -p1 host-test-falsifications/blocks.the_top_user_page_is_never_mapped_on_ia32e.patch
 
-git apply -p1 falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
+git apply -p1 host-test-falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
 cargo test --test nth_allocation a_failed_domain_build_maps_a_prefix
-git apply -R -p1 falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
+git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_domain_build_maps_a_prefix.patch
 
-git apply -p1 falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
+git apply -p1 host-test-falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
 cargo test --test nth_allocation a_failed_map_block_leaks_no_table
-git apply -R -p1 falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
+git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
 
-git apply -p1 falsifications/nth_allocation.a_failed_map_range_leaks_no_table.patch
+git apply -p1 host-test-falsifications/nth_allocation.a_failed_map_range_leaks_no_table.patch
 cargo test --test nth_allocation a_failed_map_range_leaks_no_table
-git apply -R -p1 falsifications/nth_allocation.a_failed_map_range_leaks_no_table.patch
+git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_range_leaks_no_table.patch
 
-git apply -p1 falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.patch
+git apply -p1 host-test-falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.patch
 cargo test --test nth_allocation a_failed_map_span_maps_a_prefix
-git apply -R -p1 falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.patch
+git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.patch
 ```
 
 ## BUGS
@@ -265,10 +265,10 @@ git apply -R -p1 falsifications/nth_allocation.a_failed_map_span_maps_a_prefix.p
   `Hash` nor `Ord`.
 - Sv39 `SW_DEVICE` is software bookkeeping in a bit the hardware ignores. Svpbmt bits 62:61 are
   future work, and `Sv39Mae` bit 60 is the trustable `T` bit OpenBSD calls `SH`.
-- A reader replays the five host-test falsification patches (`blocks.*` and `nth_allocation.*`) by
-  hand, as the commands under "Replaying the host-test patches" show: the proofs workflow replays
-  Kani harnesses only. Miri reports the host tests' integer-to-pointer
-  casts, which are the tests' stand-in for a physical address.
+- A reader replays the five host-test falsification patches in `host-test-falsifications/` (`blocks.*`
+  and `nth_allocation.*`) by hand, as the commands under "Replaying the host-test patches" show: the
+  proofs workflow replays Kani harnesses only. Miri reports the host tests' integer-to-pointer casts,
+  which are the tests' stand-in for a physical address.
 
 ## Minimum Rust version
 

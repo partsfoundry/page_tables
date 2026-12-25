@@ -11,9 +11,9 @@ Expected to fail: assertion (1), "table frame(s) handed out and unreachable from
 
 By hand, from the crate root:
 
-    git apply -p1 falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
+    git apply -p1 host-test-falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
     cargo test --test nth_allocation a_failed_map_block_leaks_no_table        # must fail
-    git apply -R -p1 falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
+    git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_block_leaks_no_table.patch
 
 Run on 2026-10-04 (UTC), patagonia: red as predicted, green again after the revert.
 
