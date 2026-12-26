@@ -20,6 +20,8 @@ src/flags.rs: replace | with ^ in Flags::user_device (2 mutants) # ACCESS_USER, 
 src/flags.rs: replace | with ^ in Flags::user_write_combining (3 mutants) # the four access bits are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
 src/flags.rs: replace | with ^ in Flags::user_device_read_only # ACCESS_USER and ACCESS_DEVICE are distinct single bits, so | and ^ agree, per THE_ACCESS_BITS_SHARE_NO_BIT
 src/flags.rs: replace << with >> # every access bit is 1 << n, and a shift by zero in either direction is the identity
+src/next_mapped.rs: replace > with >= in next_mapped_in # in the guard on the cursor, a cursor equal to LOW_HALF_MAPPING_END has already been answered End, and > and >= agree on every other value
+src/next_mapped.rs: replace -= with /= in next_mapped_in # level /= 1 leaves level unchanged, so the climb-out loop never terminates and no test can observe a wrong answer
 src/sv39.rs: replace | with ^ in Sv39::attributes (2 mutants) # the PTE's fields share no bit, per THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
 src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39>::table_entry # the PPN field and V share no bit, per THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
 src/sv39.rs: replace | with ^ in <impl PageFormat for Sv39>::leaf_entry (2 mutants) # the PPN field, V and every attribute share no bit, per THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT
