@@ -137,13 +137,13 @@ it to a Cargo project by Git:
 ```toml
 [dependencies]
 page_tables = { git = "https://github.com/partsfoundry/page_tables", rev = "<full commit hash>" }
-memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
+memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", tag = "v0.1.0-pre.1" }
 ```
 
 The second line gives the types of the addresses that `page_tables` takes and returns:
-`PhysicalMemoryAddress`, `VirtualCpuAddress` and `VirtualDeviceAddress`. Name it by `rev`, with the
-commit that `Cargo.toml` names at the `page_tables` commit you pin. Another commit, or the same one
-named by its tag, gives different `PhysicalMemoryAddress`, `VirtualCpuAddress` and
+`PhysicalMemoryAddress`, `VirtualCpuAddress` and `VirtualDeviceAddress`. Name it by `tag`, with the
+release tag that `Cargo.toml` names at the `page_tables` commit you pin. Another commit, or the
+same one named by its `rev`, gives different `PhysicalMemoryAddress`, `VirtualCpuAddress` and
 `VirtualDeviceAddress` types that do not match.
 
 Build its documentation with `cargo doc --no-deps`; the generated page is
