@@ -1,7 +1,10 @@
 # The one rule: nothing lands without a pull request.
 
-<!-- Blocked on: -->
-<!-- While the pull request is a draft, fill this in with what has not happened yet. -->
+## Blocked on
+
+Blocked on:
+
+While the pull request is a draft, the body needs a visible line that begins `Blocked on:` and names what has not happened yet, or reads `Blocked on: nothing` when nothing blocks it. The line must begin its own line, not trail a sentence, and it must not sit inside an HTML comment.
 
 ## What changed, and why
 
