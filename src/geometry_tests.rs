@@ -93,6 +93,7 @@ fn the_mapper_reports_the_root_it_was_built_on() {
 /// band below the lowest of them and cannot depend on this crate, so it restates the three CPU
 /// formats' `SPLIT_SHIFT` in `LOW_HALF_SPLIT_SHIFTS`. This holds the restatement to the source: a
 /// format whose split moved would fail here before a band could land in its kernel half.
+#[cfg(target_pointer_width = "64")]
 #[test]
 fn the_user_layout_restates_each_cpu_formats_split_shift() {
     assert_eq!(
