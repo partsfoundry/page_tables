@@ -34,7 +34,7 @@ mod private {
 /// the halves apart; on x86 one `CR3` per space, with the sign-extended bit 47 telling the halves
 /// apart), and the index comes from the lower bits identically for both halves. A
 /// higher-half kernel is a separate set of tables.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Half {
     /// The low half: user space.
     Low,

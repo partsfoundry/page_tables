@@ -9,6 +9,7 @@ sentence beside it.
 - `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
   (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.
 - `PageFormat` is sealed: only this crate's six formats implement it.
+- The six format markers, the value types and `PageTable` and `Walk` gain the common traits.
 
 ## 0.1.0-pre.1
 

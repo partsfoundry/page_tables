@@ -9,9 +9,15 @@ pub const ENTRIES: usize = 512;
 /// address and assumes the low 12 are zero, so a table must be page-aligned. This alignment is also
 /// what lets the host tests allocate real, correctly-aligned tables.
 #[repr(C, align(4096))]
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PageTable {
     entries: [u64; ENTRIES],
+}
+
+impl core::fmt::Debug for PageTable {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PageTable").finish_non_exhaustive()
+    }
 }
 
 impl Default for PageTable {

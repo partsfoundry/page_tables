@@ -16,7 +16,7 @@ diff --git a/src/x86_64.rs b/src/x86_64.rs
 index ec977be..d9fa530 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -539,11 +539,8 @@
+@@ -542,11 +542,8 @@
      /// Name: ratified 2026-11-20 (UTC).
      pub const fn device_table_entry(root: PhysicalMemoryAddress, domain: u16) -> Option<[u64; 4]> {
          let root = root.get();

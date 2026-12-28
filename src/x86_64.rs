@@ -110,6 +110,7 @@ pub(crate) const ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
 #[doc(alias = "x86-64")]
 #[doc(alias = "x86_64")]
 #[doc(alias = "IA-32e paging")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Ia32e;
 
 impl Ia32e {
@@ -249,6 +250,7 @@ impl PageFormat for Ia32e {
 /// permission here, and [`leaf_flags`](Vtd::leaf_flags) reports only write.
 #[doc(alias = "VT-d")]
 #[doc(alias = "Intel IOMMU")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Vtd;
 
 /// Read: the transaction may read through this entry. Bit 0, same position as `Ia32e`'s `P`,
@@ -364,6 +366,7 @@ impl PageFormat for Vtd {
 /// coherent whatever it asks for.
 #[doc(alias = "AMD-Vi")]
 #[doc(alias = "AMD IOMMU")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AmdVi;
 
 /// Present (`PR`): bit 0, at every level.

@@ -117,6 +117,7 @@ pub mod memory_attribute_indirection {
 /// The aarch64 stage 1 four-level descriptor format with a 4 KiB granule.
 #[doc(alias = "AArch64")]
 #[doc(alias = "arm64")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Aarch64;
 
 impl Aarch64 {

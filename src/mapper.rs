@@ -646,7 +646,7 @@ const MAXIMUM_WALK: usize = 5;
 /// One level of a [`Walk`]: the table read, the index read at, and the raw entry found there.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WalkStep {
     table: PhysicalMemoryAddress,
     index: usize,
@@ -679,7 +679,7 @@ impl WalkStep {
 /// How a [`Walk`] stopped.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WalkEnd {
     /// A present leaf at the last level.
     Mapped,
@@ -696,7 +696,7 @@ pub enum WalkEnd {
 /// **The entries a walk read, root first**, from [`Mapper::walk`].
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Walk {
     steps: [WalkStep; MAXIMUM_WALK],
     step_count: usize,

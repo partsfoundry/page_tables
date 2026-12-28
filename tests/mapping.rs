@@ -8,11 +8,14 @@
 //! Runs in milliseconds. No emulator, no hardware, no MMU.
 
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress, VirtualDeviceAddress};
 use page_tables::{
-    Aarch64, Flags, Half, MapError, Mapper, NextMapped, PAGE_SIZE, PageFormat, PageTable, Sv39,
-    TranslationLookasideBufferFlush, WalkEnd,
+    Aarch64, AmdVi, DirectMemoryAccessRegion, Flags, Half, Ia32e, MapError, Mapper, NextMapped,
+    PAGE_SIZE, PageFormat, PageSize, PageTable, Sv39, Sv39Mae, TranslationLookasideBufferFlush,
+    Vtd, Walk, WalkEnd, WalkStep,
 };
 
 const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
@@ -912,6 +915,71 @@ fn a_misaligned_frame_from_the_allocator_is_refused() {
         Err(MapError::Misaligned)
     );
     assert!(m.translate(virtual_cpu(0x40_0000)).is_none());
+}
+
+/// **The public types carry the common traits**: the six format markers and the eight value types
+/// bound by `Debug`, `Clone`, `Copy` (where they have it), `PartialEq`, `Eq` and `Hash`, and
+/// `PageTable` and `Walk` by equality and hashing. Two equal tables hash equal, two unequal walks
+/// hash differently, and `PageTable`'s `Debug` is short.
+#[test]
+fn the_public_types_share_the_common_traits() {
+    fn marker<T: core::fmt::Debug + Clone + Copy + PartialEq + Eq + Hash>() {}
+    fn value<T: core::fmt::Debug + Clone + Copy + PartialEq + Eq + Hash>() {}
+    fn flush<T: core::fmt::Debug + PartialEq + Eq + Hash>() {}
+    fn equal_and_hashed<T: PartialEq + Eq + Hash>() {}
+
+    marker::<Aarch64>();
+    marker::<Sv39>();
+    marker::<Sv39Mae>();
+    marker::<Ia32e>();
+    marker::<Vtd>();
+    marker::<AmdVi>();
+
+    value::<Flags>();
+    value::<Half>();
+    value::<PageSize>();
+    value::<WalkStep>();
+    value::<WalkEnd>();
+    value::<NextMapped>();
+    value::<DirectMemoryAccessRegion>();
+    flush::<TranslationLookasideBufferFlush>();
+    equal_and_hashed::<PageTable>();
+    equal_and_hashed::<Walk>();
+
+    fn hash_of<T: Hash>(value: &T) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+    let first = PageTable::new();
+    let second = PageTable::new();
+    assert_eq!(first, second);
+    assert_eq!(hash_of(&first), hash_of(&second));
+
+    let pool = Pool::new(16);
+    let mut m = pool.mapper(Half::Low);
+    m.map(
+        virtual_cpu(0x1000),
+        physical(0x4000_0000),
+        Flags::user_data(),
+    )
+    .unwrap();
+    m.map(
+        virtual_cpu(0x2000),
+        physical(0x5000_0000),
+        Flags::user_data(),
+    )
+    .unwrap();
+    let walk_a = m.walk(virtual_cpu(0x1000), |_| true);
+    let walk_b = m.walk(virtual_cpu(0x1000), |_| true);
+    let walk_c = m.walk(virtual_cpu(0x2000), |_| true);
+    assert_eq!(walk_a, walk_b);
+    assert_eq!(hash_of(&walk_a), hash_of(&walk_b));
+    assert_ne!(hash_of(&walk_a), hash_of(&walk_c));
+
+    let rendered = format!("{:?}", PageTable::new());
+    assert!(rendered.contains("PageTable"), "{rendered}");
+    assert!(rendered.len() < 100, "{rendered}");
 }
 
 /// `MapError` is a `core::error::Error` with a message for every variant.

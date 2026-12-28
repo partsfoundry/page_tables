@@ -13,7 +13,7 @@ use crate::{Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable};
 ///
 /// Name: ratified 2026-11-20 (UTC).
 #[doc(alias = "DMA")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DirectMemoryAccessRegion {
     base: PhysicalMemoryAddress,
     size: u64,

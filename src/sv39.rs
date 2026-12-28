@@ -52,6 +52,7 @@ pub(crate) const PAGE_TABLE_ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
 /// 39-bit Virtual-Memory System").
 #[doc(alias = "RISC-V")]
 #[doc(alias = "riscv64")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sv39;
 
 impl Sv39 {
@@ -171,6 +172,7 @@ impl PageFormat for Sv39 {
 /// Name: ratified 2026-11-20 (UTC).
 #[doc(alias = "XTheadMae")]
 #[doc(alias = "T-Head memory attribute extension")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sv39Mae;
 
 /// Strongly ordered: no speculation, no reordering, which a device register needs.

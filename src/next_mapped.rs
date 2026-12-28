@@ -15,7 +15,7 @@ use super::*;
 /// What [`Mapper::next_mapped`] found at or above the address it was given.
 ///
 /// Name: provisional, minted 2026-12-10 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NextMapped<V = VirtualCpuAddress> {
     /// The first mapped page at or above the address: its page-aligned virtual address and the
     /// flags of the leaf that maps it. A page inside a block names the block's flags.
