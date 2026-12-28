@@ -143,7 +143,7 @@ where
         // SAFETY: a fresh, page-aligned frame the allocator gave up exclusively, reachable through
         // `physical_to_pointer`, per `new`'s contract.
         unsafe {
-            *((*(self.physical_to_pointer)(new)).entries_mut()) = [0; ENTRIES];
+            (self.physical_to_pointer)(new).write_bytes(0, 1);
         }
         Ok(new)
     }
