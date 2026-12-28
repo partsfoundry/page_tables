@@ -6,10 +6,22 @@ rust-version = "1.88"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/page_tables"
+documentation = "https://docs.rs/page_tables"
 description = "Page tables for six hardware formats: aarch64, Sv39, the T-Head Sv39 variant, x86-64, Intel VT-d and AMD-Vi"
 keywords = ["no-std", "page-tables", "virtual-memory", "memory-management", "kani"]
 categories = ["no-std", "embedded", "os", "memory-management"]
 publish = false     # the soak publishes nothing
+include = [
+    "/src/**",
+    "/tests/**",
+    "/docs/**",
+    "/falsifications/**",
+    "/host-test-falsifications/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 
 [lib]
 bench = false
