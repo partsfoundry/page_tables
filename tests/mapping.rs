@@ -1001,3 +1001,32 @@ fn a_map_error_displays_and_is_an_error() {
         assert!(!e.to_string().is_empty());
     }
 }
+
+/// A frame from the allocator may hold anything. A new table must start empty all the same, or the
+/// walk follows whatever was in memory.
+#[test]
+fn a_new_table_starts_empty_whatever_the_frame_held() {
+    let pool = Pool::new(3);
+    let frames = RefCell::new(Vec::new());
+    let mut mapper = pool.mapper_over(Half::Low, || {
+        let frame = pool.fresh()?;
+        // SAFETY: this pool owns the frame, and nothing else refers to it yet.
+        unsafe { pool.pointer(frame).write_bytes(0xff, 1) };
+        frames.borrow_mut().push(frame);
+        Some(frame)
+    });
+    mapper
+        .map(
+            VirtualCpuAddress::new(0x40_0000),
+            physical(0x4000_0000),
+            Flags::user_data(),
+        )
+        .unwrap();
+    drop(mapper);
+    assert_eq!(frames.borrow().len(), 3);
+    for frame in frames.borrow().iter() {
+        // SAFETY: the pool still owns the table, and the mapper is gone.
+        let table = unsafe { &*pool.pointer(*frame) };
+        assert_eq!(table.entries().iter().filter(|&&e| e != 0).count(), 1);
+    }
+}
