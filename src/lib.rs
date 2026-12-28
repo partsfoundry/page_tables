@@ -1,7 +1,8 @@
 //! Page tables, portable across formats. Each hardware format ([`Aarch64`], [`Sv39`] and x86's)
 //! supplies the encode and decode operations the walk needs through [`PageFormat`], and the walk
 //! (descend the levels, allocate tables, write a leaf) is written once in [`Mapper`], so a new
-//! architecture is one [`PageFormat`] implementation and not a second walk.
+//! format is added inside this crate as one [`PageFormat`] implementation and not a second walk.
+//! [`PageFormat`] is sealed: a stranger's type can no longer implement it.
 //!
 //! **A block is a leaf the walk meets early.** [`PageSize`] names the 2 MiB and 1 GiB leaves, and
 //! [`Mapper::map_span`] picks the largest that fits. `map` refuses to descend through a block,

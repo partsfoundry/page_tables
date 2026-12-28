@@ -5,6 +5,25 @@ use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 
 use super::*;
 
+mod private {
+    use super::{Aarch64, AmdVi, Ia32e, Sv39, Sv39Mae, Vtd};
+
+    /// Only this module's parent names it, so no other crate can add a format.
+    pub trait Sealed {}
+
+    impl Sealed for Aarch64 {}
+
+    impl Sealed for Sv39 {}
+
+    impl Sealed for Sv39Mae {}
+
+    impl Sealed for Ia32e {}
+
+    impl Sealed for Vtd {}
+
+    impl Sealed for AmdVi {}
+}
+
 /// Which half of the address space a set of tables serves: the low half (user) or the high half
 /// (kernel). The bit boundary between them is per-format ([`PageFormat::SPLIT_SHIFT`]); this enum is
 /// just the marker, and the format supplies the geometry via [`PageFormat::is_in_half`] and
@@ -61,7 +80,11 @@ pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: VirtualCpuAd
 /// split, and the four bit operations (is-present, extract-address, encode-a-table-pointer,
 /// encode-and-decode-a-leaf). Every format here is 512-entry / 4 KiB / 4 KiB, so [`ENTRIES`] and
 /// [`PAGE_SIZE`] are shared and not part of the trait.
-pub trait PageFormat {
+///
+/// **The trait is sealed**: only this crate's six formats implement it, so a new format is added
+/// inside this crate and no outside type can implement [`PageFormat`].
+#[doc = include_str!("page_format/sealed.md")]
+pub trait PageFormat: private::Sealed {
     /// Translation levels. aarch64: 4. Sv39: 3. `Ia32e`, `Vtd` and `AmdVi`: 4.
     const LEVELS: usize;
 
