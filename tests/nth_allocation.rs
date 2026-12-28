@@ -144,7 +144,7 @@ fn walk_table<F: PageFormat>(
     let mut any = false;
     for i in 0..512u64 {
         // SAFETY: `table` is a frame this file's pool owns, reached through a present table entry.
-        let entry = unsafe { (*pool.pointer(table)).entries[i as usize] };
+        let entry = unsafe { (*pool.pointer(table)).entries()[i as usize] };
         if !F::is_present(entry) {
             continue;
         }
@@ -366,16 +366,8 @@ fn a_failed_map_span_maps_a_prefix() {
 /// tables, several pages each, so a failure can land after the first region is wholly mapped.
 fn a_failed_domain_build_leaves_a_prefix<F: PageFormat>() {
     let regions = [
-        DirectMemoryAccessRegion {
-            base: physical(ONE_GIBIBYTE - 2 * PAGE_SIZE),
-            size: 3 * PAGE_SIZE,
-            writable: true,
-        },
-        DirectMemoryAccessRegion {
-            base: physical(3 * ONE_GIBIBYTE),
-            size: 2 * PAGE_SIZE,
-            writable: true,
-        },
+        DirectMemoryAccessRegion::new(physical(ONE_GIBIBYTE - 2 * PAGE_SIZE), 3 * PAGE_SIZE, true),
+        DirectMemoryAccessRegion::new(physical(3 * ONE_GIBIBYTE), 2 * PAGE_SIZE, true),
     ];
     let (failures, _) = sweep::<F>("build_identity_domain", |root, pool| {
         // SAFETY: `root` and every frame `alloc` returns are fresh, zeroed and page-aligned, and
@@ -402,4 +394,17 @@ fn a_failed_domain_build_maps_a_prefix() {
     a_failed_domain_build_leaves_a_prefix::<Aarch64>();
     a_failed_domain_build_leaves_a_prefix::<Sv39>();
     a_failed_domain_build_leaves_a_prefix::<Vtd>();
+}
+
+/// **A region answers the three values it was built from through its accessors**, for a read-only
+/// and a writable region.
+#[test]
+fn a_region_answers_its_fields_through_accessors() {
+    for writable in [false, true] {
+        let region =
+            DirectMemoryAccessRegion::new(PhysicalMemoryAddress::new(0x2000), 0x3000, writable);
+        assert_eq!(region.base(), PhysicalMemoryAddress::new(0x2000));
+        assert_eq!(region.size(), 0x3000);
+        assert_eq!(region.is_writable(), writable);
+    }
 }

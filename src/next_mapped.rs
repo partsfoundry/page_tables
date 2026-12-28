@@ -122,7 +122,7 @@ where
         let found = next_mapped_in::<F>(self.root(), cursor.get(), budget, |table, index| {
             // SAFETY: `table` is the root or an address a present table entry named on the way
             // down, so a page-aligned table, per the type's contract.
-            unsafe { (*(self.physical_to_pointer)(table)).entries[index] }
+            unsafe { (*(self.physical_to_pointer)(table)).entries()[index] }
         })?;
         Ok(match found {
             NextMapped::Page {
@@ -413,7 +413,7 @@ mod tests {
             let found = next_mapped_in::<Sv39>(m.root(), 0x20_0000, budget, |table, index| {
                 *reads.borrow_mut() += 1;
                 // SAFETY: as in `next_mapped`.
-                unsafe { (*(table.get() as *mut PageTable)).entries[index] }
+                unsafe { (*(table.get() as *mut PageTable)).entries()[index] }
             })
             .unwrap();
             assert!(

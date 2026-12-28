@@ -6,6 +6,8 @@ sentence beside it.
 ## Unreleased
 
 - The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
+- `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
+  (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.
 
 ## 0.1.0-pre.1
 

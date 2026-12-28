@@ -18,7 +18,8 @@
 //! Prior art for splitting a block and for retiring a table only after the translation lookaside
 //! buffer has forgotten it: tgoskits `memory/page-table-generic` (Apache-2.0) and its tests
 //! `huge_split.rs`, `retirement.rs` and `bugfixes.rs`.
-//! `PageTable::entries` is public, so a caller can bypass the format. The Sv39 device bit
+//! `PageTable::entries()` returns the raw entry words for reading only: the field is private
+//! and there is no mutable accessor. The Sv39 device bit
 //! (`SW_DEVICE`) is software bookkeeping in a bit the hardware ignores; a machine with Svpbmt
 //! would want bits 62:61, and no format here sets them. `Sv39Mae` sets bit 60, which OpenBSD names
 //! `SH` and T-Head's `XTheadMae` specification names `T`, trustable; neither says what clearing it

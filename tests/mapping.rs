@@ -771,19 +771,19 @@ fn a_walk_of_a_mapped_virtual_address_reports_every_level_down_to_the_leaf() {
     let steps = walk.steps();
     assert_eq!(walk.end(), WalkEnd::Mapped);
     assert_eq!(steps.len(), Fmt::LEVELS);
-    assert_eq!(steps[0].table, m.root());
+    assert_eq!(steps[0].table(), m.root());
     for (level, pair) in steps.windows(2).enumerate() {
         assert_eq!(
-            pair[1].table,
-            Fmt::entry_physical_address(pair[0].entry),
+            pair[1].table(),
+            Fmt::entry_physical_address(pair[0].entry()),
             "level {level}"
         );
     }
     for (level, step) in steps.iter().enumerate() {
-        assert_eq!(step.index, index(0x40_2000, level));
+        assert_eq!(step.index(), index(0x40_2000, level));
     }
     assert_eq!(
-        Fmt::entry_physical_address(steps[Fmt::LEVELS - 1].entry).get(),
+        Fmt::entry_physical_address(steps[Fmt::LEVELS - 1].entry()).get(),
         0x4000_0000
     );
 }
@@ -807,7 +807,7 @@ fn a_walk_stops_at_the_entry_that_is_not_present_and_keeps_what_it_read() {
     let walk = m.walk(virtual_cpu(0x40_2000), |_| true);
     assert_eq!(walk.end(), WalkEnd::NotPresent);
     assert_eq!(walk.steps().len(), Fmt::LEVELS);
-    assert_eq!(walk.steps()[Fmt::LEVELS - 1].entry, 0);
+    assert_eq!(walk.steps()[Fmt::LEVELS - 1].entry(), 0);
 
     let never = m.walk(virtual_cpu(0x80_0000_0000), |_| true);
     assert_eq!(never.end(), WalkEnd::NotPresent);
@@ -832,7 +832,7 @@ fn a_walk_never_reads_a_table_the_caller_refuses() {
     )
     .unwrap();
     let next_table =
-        Fmt::entry_physical_address(m.walk(virtual_cpu(0x40_2000), |_| true).steps()[0].entry);
+        Fmt::entry_physical_address(m.walk(virtual_cpu(0x40_2000), |_| true).steps()[0].entry());
 
     let walk = m.walk(virtual_cpu(0x40_2000), |table| table != next_table);
     assert_eq!(walk.end(), WalkEnd::Unreadable(next_table));
