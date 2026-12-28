@@ -43,7 +43,8 @@ const PPN_MASK: u64 = (1 << 44) - 1;
 /// constant: the compiler checks what no test can.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const PAGE_TABLE_ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(0x003f_ffff_ffff_fc00, V, R, W, X, U, G, A, D, SW_DEVICE);
 };
 
@@ -51,6 +52,7 @@ pub const THE_PAGE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT: () = {
 /// 39-bit Virtual-Memory System").
 #[doc(alias = "RISC-V")]
 #[doc(alias = "riscv64")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sv39;
 
 impl Sv39 {
@@ -170,6 +172,7 @@ impl PageFormat for Sv39 {
 /// Name: ratified 2026-11-20 (UTC).
 #[doc(alias = "XTheadMae")]
 #[doc(alias = "T-Head memory attribute extension")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sv39Mae;
 
 /// Strongly ordered: no speculation, no reordering, which a device register needs.
@@ -193,7 +196,8 @@ const MAE_MASK: u64 = 0b11111 << 59;
 /// below bit 59.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_MEMORY_TYPE_BITS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const MEMORY_TYPE_BITS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(MAE_SO, MAE_C, MAE_B, MAE_SH);
     // Everything Sv39 writes sits below bit 54, and the type bits start at bit 60.
     assert!(MAE_MASK & 0x003f_ffff_ffff_ffff == 0);

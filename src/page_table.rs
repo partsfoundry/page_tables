@@ -9,11 +9,15 @@ pub const ENTRIES: usize = 512;
 /// address and assumes the low 12 are zero, so a table must be page-aligned. This alignment is also
 /// what lets the host tests allocate real, correctly-aligned tables.
 #[repr(C, align(4096))]
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PageTable {
-    /// The raw entries, in the format's own encoding. Decode with the `PageFormat` in use rather
-    /// than reading these directly.
-    pub entries: [u64; ENTRIES],
+    entries: [u64; ENTRIES],
+}
+
+impl core::fmt::Debug for PageTable {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PageTable").finish_non_exhaustive()
+    }
 }
 
 impl Default for PageTable {
@@ -29,6 +33,19 @@ impl PageTable {
             entries: [0; ENTRIES],
         }
     }
+
+    /// The raw entries, in the format's own encoding, for reading only. Decode with the
+    /// `PageFormat` in use rather than reading these directly.
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn entries(&self) -> &[u64; ENTRIES] {
+        &self.entries
+    }
+
+    /// The raw entries, for the mapper to write.
+    pub(crate) fn entries_mut(&mut self) -> &mut [u64; ENTRIES] {
+        &mut self.entries
+    }
 }
 
 #[cfg(test)]
@@ -41,7 +58,7 @@ mod tests {
     #[test]
     fn a_default_table_holds_no_entry() {
         let table = PageTable::default();
-        assert!(table.entries.iter().all(|&e| e == 0));
-        assert_eq!(table.entries, PageTable::new().entries);
+        assert!(table.entries().iter().all(|&e| e == 0));
+        assert_eq!(table.entries(), PageTable::new().entries());
     }
 }

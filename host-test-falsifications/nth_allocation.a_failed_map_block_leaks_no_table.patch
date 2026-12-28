@@ -20,7 +20,7 @@ Run on 2026-10-04 (UTC), patagonia: red as predicted, green again after the reve
 diff --git a/src/mapper.rs b/src/mapper.rs
 --- a/src/mapper.rs
 +++ b/src/mapper.rs
-@@ -278,14 +278,22 @@
+@@ -294,6 +294,7 @@
          let leaf_level = F::LEVELS - 1 - size.levels_above_bottom();
  
          let mut table_physical_address = self.root;
@@ -28,8 +28,9 @@ diff --git a/src/mapper.rs b/src/mapper.rs
          for level in 0..leaf_level {
              let i = F::index(virtual_address, level);
              // SAFETY: `table_physical_address` is a page-aligned table, per the type's contract.
-             let entry =
-                 unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+@@ -301,8 +302,15 @@
+                 &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i]
+             };
              if !F::is_present(*entry) {
 -                let new = self.fresh_table()?;
 +                let Ok(new) = self.fresh_table() else {

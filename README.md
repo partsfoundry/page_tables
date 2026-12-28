@@ -261,8 +261,8 @@ git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_span_maps_
   `WrongHalf`, an error about a concept an I/O virtual address does not have.
 - `Ia32e` refuses to map the top page of the low half (`0x0000_7fff_ffff_f000`) with
   `MapError::ReservedPage`; the other formats map the whole low half.
-- `PageTable::entries` is public, so a caller can bypass the format. `Flags` implements neither
-  `Hash` nor `Ord`.
+- `PageTable::entries()` returns the raw entry words for reading only: the field is private and
+  there is no mutable accessor. `Flags` implements `Hash` and does not implement `Ord`.
 - Sv39 `SW_DEVICE` is software bookkeeping in a bit the hardware ignores. Svpbmt bits 62:61 are
   future work, and `Sv39Mae` bit 60 is the trustable `T` bit OpenBSD calls `SH`.
 - A reader replays the five host-test falsification patches in `host-test-falsifications/` (`blocks.*`

@@ -12,7 +12,7 @@ pub const PAGE_SIZE: u64 = 4096;
 /// "huge"/"giant"/"super", because those words mean different sizes in different kernels and the
 /// number does not, and each name spells its unit out. A reader who knows the `x86_64` crate's
 /// `Size4KiB`, `Size2MiB` and `Size1GiB` finds these by searching for that spelling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PageSize {
     /// A 4 KiB page, at the bottom level.
     #[doc(alias = "Size4KiB")]

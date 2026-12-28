@@ -20,7 +20,7 @@ use crate::VirtualAddressKind;
 /// Name: ratified 2026-11-20 (UTC).
 #[must_use = "a page table changed: the TLB MUST be invalidated, or the hardware keeps using the \
               old translation and memory reads back as the previous owner's data"]
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Hash)]
 #[doc(alias = "TLB")]
 #[doc(alias = "TlbFlush")]
 #[doc(alias = "translation lookaside buffer")]

@@ -78,7 +78,8 @@ const PHYSICAL_ADDRESS_MASK: u64 = 0x0000_ffff_ffff_f000;
 /// written as their masks because `attr_index` and the `AP_*` words only ever fill them.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_DESCRIPTOR_FIELDS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const DESCRIPTOR_FIELDS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(
         PHYSICAL_ADDRESS_MASK,
         VALID,
@@ -116,6 +117,7 @@ pub mod memory_attribute_indirection {
 /// The aarch64 stage 1 four-level descriptor format with a 4 KiB granule.
 #[doc(alias = "AArch64")]
 #[doc(alias = "arm64")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Aarch64;
 
 impl Aarch64 {

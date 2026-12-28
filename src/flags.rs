@@ -66,7 +66,7 @@ pub(crate) const THE_ACCESS_BITS_SHARE_NO_BIT: () = {
 ///     }
 /// }
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Flags(u64);
 
 impl Flags {

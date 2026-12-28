@@ -86,7 +86,8 @@ const PHYSICAL_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 /// for them name this constant: the compiler checks what no test can.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_ENTRY_FIELDS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(
         PHYSICAL_ADDRESS_MASK,
         P,
@@ -109,6 +110,7 @@ pub const THE_ENTRY_FIELDS_SHARE_NO_BIT: () = {
 #[doc(alias = "x86-64")]
 #[doc(alias = "x86_64")]
 #[doc(alias = "IA-32e paging")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Ia32e;
 
 impl Ia32e {
@@ -248,6 +250,7 @@ impl PageFormat for Ia32e {
 /// permission here, and [`leaf_flags`](Vtd::leaf_flags) reports only write.
 #[doc(alias = "VT-d")]
 #[doc(alias = "Intel IOMMU")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Vtd;
 
 /// Read: the transaction may read through this entry. Bit 0, same position as `Ia32e`'s `P`,
@@ -267,7 +270,8 @@ const VTD_PHYSICAL_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 /// exclusions for them name this constant: the compiler checks what no test can.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_VTD_ENTRY_FIELDS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const VTD_ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(VTD_PHYSICAL_ADDRESS_MASK, VTD_R, VTD_W);
 };
 
@@ -362,6 +366,7 @@ impl PageFormat for Vtd {
 /// coherent whatever it asks for.
 #[doc(alias = "AMD-Vi")]
 #[doc(alias = "AMD IOMMU")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AmdVi;
 
 /// Present (`PR`): bit 0, at every level.
@@ -387,7 +392,8 @@ const AMD_VI_PHYSICAL_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 /// would already catch in a debug build.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_AMD_VI_ENTRY_FIELDS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const AMD_VI_ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(
         AMD_VI_PHYSICAL_ADDRESS_MASK,
         AMD_VI_PRESENT,
@@ -505,7 +511,8 @@ const DTE_IW: u64 = 1 << 62;
 /// test can.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
-pub const THE_DEVICE_TABLE_ENTRY_FIELDS_SHARE_NO_BIT: () = {
+#[allow(dead_code)] // a compile-time check; nothing refers to it by name
+pub(crate) const DEVICE_TABLE_ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
     assert_share_no_bit!(
         DTE_V,
         DTE_TV,

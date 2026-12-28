@@ -143,7 +143,7 @@ where
         // SAFETY: a fresh, page-aligned frame the allocator gave up exclusively, reachable through
         // `physical_to_pointer`, per `new`'s contract.
         unsafe {
-            (*(self.physical_to_pointer)(new)).entries = [0; ENTRIES];
+            (self.physical_to_pointer)(new).write_bytes(0, 1);
         }
         Ok(new)
     }
@@ -226,8 +226,9 @@ where
             let i = F::index(virtual_address, level);
 
             // SAFETY: `table_physical_address` is a page-aligned table, per the type's contract.
-            let entry =
-                unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            let entry = unsafe {
+                &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i]
+            };
 
             if !F::is_present(*entry) {
                 let new = self.fresh_table()?;
@@ -246,7 +247,7 @@ where
         let i = F::index(virtual_address, F::LEVELS - 1);
         // SAFETY: as above.
         let entry =
-            unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i] };
 
         if F::is_present(*entry) {
             return Err(MapError::AlreadyMapped);
@@ -296,8 +297,9 @@ where
         for level in 0..leaf_level {
             let i = F::index(virtual_address, level);
             // SAFETY: `table_physical_address` is a page-aligned table, per the type's contract.
-            let entry =
-                unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            let entry = unsafe {
+                &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i]
+            };
             if !F::is_present(*entry) {
                 let new = self.fresh_table()?;
                 *entry = F::table_entry(new, level);
@@ -310,7 +312,7 @@ where
         let i = F::index(virtual_address, leaf_level);
         // SAFETY: as above.
         let entry =
-            unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i] };
         if F::is_present(*entry) {
             return Err(MapError::AlreadyMapped);
         }
@@ -444,7 +446,8 @@ where
         for level in 0..F::LEVELS - 1 {
             let i = F::index(virtual_address, level);
             // SAFETY: per the type's contract.
-            let entry = unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            let entry =
+                unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries()[i] };
             if !F::is_present(entry) {
                 return Err(MapError::NotMapped);
             }
@@ -457,7 +460,7 @@ where
         let i = F::index(virtual_address, F::LEVELS - 1);
         // SAFETY: per the type's contract.
         let entry =
-            unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i] };
 
         if !F::is_present(*entry) {
             return Err(MapError::NotMapped);
@@ -499,8 +502,9 @@ where
         for level in 0..F::LEVELS - 1 {
             let i = F::index(virtual_address, level);
             // SAFETY: `table_physical_address` is a page-aligned table, per the type's contract.
-            let entry =
-                unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            let entry = unsafe {
+                &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i]
+            };
             if !F::is_present(*entry) || F::is_block(*entry) {
                 return None;
             }
@@ -537,7 +541,8 @@ where
         for level in 0..F::LEVELS - 1 {
             let i = F::index(virtual_address, level);
             // SAFETY: per the type's contract.
-            let entry = unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+            let entry =
+                unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries()[i] };
 
             if !F::is_present(entry) {
                 return None;
@@ -557,7 +562,7 @@ where
 
         let i = F::index(virtual_address, F::LEVELS - 1);
         // SAFETY: per the type's contract.
-        let entry = unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries[i] };
+        let entry = unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries()[i] };
 
         if !F::is_present(entry) {
             return None;
@@ -611,7 +616,7 @@ where
             }
             let index = F::index(virtual_address, level);
             // SAFETY: per the type's contract, for a table `readable` admitted.
-            let entry = unsafe { (*(self.physical_to_pointer)(table)).entries[index] };
+            let entry = unsafe { (*(self.physical_to_pointer)(table)).entries()[index] };
             walk.steps[walk.step_count] = WalkStep {
                 table,
                 index,
@@ -641,20 +646,40 @@ const MAXIMUM_WALK: usize = 5;
 /// One level of a [`Walk`]: the table read, the index read at, and the raw entry found there.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WalkStep {
+    table: PhysicalMemoryAddress,
+    index: usize,
+    entry: u64,
+}
+
+impl WalkStep {
     /// The table's physical address.
-    pub table: PhysicalMemoryAddress,
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn table(&self) -> PhysicalMemoryAddress {
+        self.table
+    }
+
     /// The index the address selects in it.
-    pub index: usize,
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
     /// The entry, raw, in the format's encoding.
-    pub entry: u64,
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn entry(&self) -> u64 {
+        self.entry
+    }
 }
 
 /// How a [`Walk`] stopped.
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WalkEnd {
     /// A present leaf at the last level.
     Mapped,
@@ -671,7 +696,7 @@ pub enum WalkEnd {
 /// **The entries a walk read, root first**, from [`Mapper::walk`].
 ///
 /// Name: ratified 2026-11-20 (UTC).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Walk {
     steps: [WalkStep; MAXIMUM_WALK],
     step_count: usize,

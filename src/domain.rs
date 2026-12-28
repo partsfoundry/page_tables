@@ -13,19 +13,49 @@ use crate::{Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable};
 ///
 /// Name: ratified 2026-11-20 (UTC).
 #[doc(alias = "DMA")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DirectMemoryAccessRegion {
-    /// Physical address of the first byte.
-    pub base: PhysicalMemoryAddress,
-    /// Length in bytes.
-    pub size: u64,
-    /// **Whether the device may write the region, as well as read it.** Read is always granted:
-    /// no format this seam builds can say "write but not read", and a region nobody may read is
-    /// not a grant. A required field with no default, so every caller says which it means.
-    pub writable: bool,
+    base: PhysicalMemoryAddress,
+    size: u64,
+    writable: bool,
 }
 
 impl DirectMemoryAccessRegion {
+    /// Build a region from `base`, `size` and `writable`; it does not validate that the region is
+    /// a grant.
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn new(base: PhysicalMemoryAddress, size: u64, writable: bool) -> Self {
+        Self {
+            base,
+            size,
+            writable,
+        }
+    }
+
+    /// Physical address of the first byte.
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn base(&self) -> PhysicalMemoryAddress {
+        self.base
+    }
+
+    /// Length in bytes.
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// **Whether the device may write the region, as well as read it.** Read is always granted:
+    /// no format this seam builds can say "write but not read", and a region nobody may read is
+    /// not a grant. A required field with no default, so every caller says which it means.
+    ///
+    /// Name: provisional, minted 2026-12-28 (UTC).
+    pub const fn is_writable(&self) -> bool {
+        self.writable
+    }
+
     /// The leaf flags a page of this region is mapped with: [`Flags::user_data`] when the device
     /// may write, [`Flags::user_read_only_data`] when it may only read. Both set the U bit, which the
     /// RISC-V IOMMU needs (this module's header says why); neither is executable.
