@@ -8,7 +8,7 @@ sentence beside it.
 - The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
 - `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
   (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.
-- `PageFormat` is sealed: only this crate's six formats implement it.
+- Only this crate's six formats implement `PageFormat`, which has a sealed supertrait.
 - The six format markers, the value types and `PageTable` and `Walk` gain the common traits.
 
 ## 0.1.0-pre.1

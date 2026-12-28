@@ -951,10 +951,10 @@ fn the_public_types_share_the_common_traits() {
         value.hash(&mut hasher);
         hasher.finish()
     }
-    let first = PageTable::new();
-    let second = PageTable::new();
-    assert_eq!(first, second);
-    assert_eq!(hash_of(&first), hash_of(&second));
+    let table_a = PageTable::new();
+    let table_b = PageTable::new();
+    assert_eq!(table_a, table_b);
+    assert_eq!(hash_of(&table_a), hash_of(&table_b));
 
     let pool = Pool::new(16);
     let mut m = pool.mapper(Half::Low);
