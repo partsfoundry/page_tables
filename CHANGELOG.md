@@ -3,6 +3,10 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
+
 ## 0.1.0-pre.1
 
 - First version.
