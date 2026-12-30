@@ -36,12 +36,32 @@ impl PageSize {
 
     /// How many bytes one leaf of this size maps.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use page_tables::{PAGE_SIZE, PageSize};
+    ///
+    /// assert_eq!(PageSize::FourKibibytes.size_bytes(), PAGE_SIZE);
+    /// assert_eq!(PageSize::TwoMebibytes.size_bytes(), 2 * 1024 * 1024);
+    /// assert_eq!(PageSize::OneGibibyte.size_bytes(), 1 << 30);
+    /// ```
+    ///
     /// Name: provisional, minted 2026-12-09 (UTC).
     pub const fn size_bytes(self) -> u64 {
         PAGE_SIZE << (9 * self.levels_above_bottom())
     }
 
     /// How many levels above the bottom a leaf of this size sits: 0, 1 or 2.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use page_tables::PageSize;
+    ///
+    /// assert_eq!(PageSize::FourKibibytes.levels_above_bottom(), 0);
+    /// assert_eq!(PageSize::TwoMebibytes.levels_above_bottom(), 1);
+    /// assert_eq!(PageSize::OneGibibyte.levels_above_bottom(), 2);
+    /// ```
     pub const fn levels_above_bottom(self) -> usize {
         match self {
             PageSize::FourKibibytes => 0,
@@ -62,6 +82,28 @@ impl PageSize {
     ///
     /// Answers [`PageSize::FourKibibytes`] when nothing larger fits, including when `remaining` is less
     /// than a page; the caller is the one that knows a span must be page-aligned and whole.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use memory_address_kinds::PhysicalMemoryAddress;
+    /// use page_tables::PageSize;
+    ///
+    /// let aligned = PageSize::largest_fitting(
+    ///     0x20_0000,
+    ///     PhysicalMemoryAddress::new(0x8000_0000),
+    ///     2 * 1024 * 1024,
+    ///     PageSize::OneGibibyte,
+    /// );
+    /// assert_eq!(aligned, PageSize::TwoMebibytes);
+    /// let unaligned = PageSize::largest_fitting(
+    ///     0x20_1000,
+    ///     PhysicalMemoryAddress::new(0x8000_0000),
+    ///     2 * 1024 * 1024,
+    ///     PageSize::OneGibibyte,
+    /// );
+    /// assert_eq!(unaligned, PageSize::FourKibibytes);
+    /// ```
     pub const fn largest_fitting(
         virtual_address: u64,
         physical_address: PhysicalMemoryAddress,

@@ -5,6 +5,8 @@ sentence beside it.
 
 ## Unreleased
 
+- Add worked examples to the crate page and every public entry point, and `# Errors` and `# Panics`
+  sections to the fallible functions and panicking methods.
 - Rename `MapError` to `Error`, which implements `Hash`; `Error`, `WalkEnd`, `NextMapped` and
   `PageSize` are `#[non_exhaustive]`, so a new variant or page size does not break a match.
 - Split `Error`'s folded refusals by cause (`VirtualAddressMisaligned`, `PhysicalAddressMisaligned`,

@@ -24,6 +24,23 @@ impl DirectMemoryAccessRegion {
     /// Build a region from `base`, `size` and `writable`; it does not validate that the region is
     /// a grant.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use memory_address_kinds::PhysicalMemoryAddress;
+    /// use page_tables::{DirectMemoryAccessRegion, Flags};
+    ///
+    /// let region = DirectMemoryAccessRegion::new(
+    ///     PhysicalMemoryAddress::new(0x2000_0000),
+    ///     0x3000,
+    ///     true,
+    /// );
+    /// assert_eq!(region.base(), PhysicalMemoryAddress::new(0x2000_0000));
+    /// assert_eq!(region.size(), 0x3000);
+    /// assert!(region.is_writable());
+    /// assert_eq!(region.flags(), Flags::user_data());
+    /// ```
+    ///
     /// Name: provisional, minted 2026-12-28 (UTC).
     pub const fn new(base: PhysicalMemoryAddress, size: u64, writable: bool) -> Self {
         Self {
@@ -72,10 +89,32 @@ impl DirectMemoryAccessRegion {
 /// can express.** The decision half of [`build_identity_domain`], loopless so Kani can quantify it
 /// over every region.
 ///
-/// Refuses an unaligned `base` with [`Error::PhysicalAddressMisaligned`] (rounding down would map
-/// bytes below the grant, rounding up would shift it) and a `base + size` that wraps `u64` with
-/// [`Error::PhysicalRegionOverflow`] (such a region has no end). A trailing partial page is not
-/// refused and not mapped: the device reaches less than it was granted, never more.
+/// # Errors
+///
+/// - [`Error::PhysicalAddressMisaligned`]: `r.base` is not 4 KiB-aligned (rounding down would map
+///   bytes below the grant, rounding up would shift it).
+/// - [`Error::PhysicalRegionOverflow`]: `r.base + r.size` wraps `u64` (such a region has no end).
+///
+/// A trailing partial page is not refused and not mapped: the device reaches less than it was
+/// granted, never more.
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::domain::{DirectMemoryAccessRegion, grant_pages};
+/// use page_tables::PAGE_SIZE;
+///
+/// fn main() -> Result<(), page_tables::Error> {
+///     let region = DirectMemoryAccessRegion::new(
+///         PhysicalMemoryAddress::new(0x2000_0000),
+///         3 * PAGE_SIZE,
+///         true,
+///     );
+///     assert_eq!(grant_pages(region)?, 3);
+///     Ok(())
+/// }
+/// ```
 pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
     if !r.base.is_multiple_of(PAGE_SIZE) {
         return Err(Error::PhysicalAddressMisaligned);
@@ -92,6 +131,28 @@ pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
 /// `None` if `i` does not name a whole page of this region; every add and multiply is checked, so
 /// the enumeration is total for any region and index. Soundness rests on [`grant_pages`] flooring
 /// the count, and the whole-page test below is defense in depth.
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::PAGE_SIZE;
+/// use page_tables::domain::{DirectMemoryAccessRegion, grant_page};
+///
+/// let region = DirectMemoryAccessRegion::new(
+///     PhysicalMemoryAddress::new(0x2000_0000),
+///     2 * PAGE_SIZE,
+///     true,
+/// );
+/// assert_eq!(grant_page(region, 1), Some(PhysicalMemoryAddress::new(0x2000_1000)));
+/// assert_eq!(grant_page(region, 2), None);
+/// let partial = DirectMemoryAccessRegion::new(
+///     PhysicalMemoryAddress::new(0x2000_0000),
+///     2 * PAGE_SIZE + PAGE_SIZE / 2,
+///     true,
+/// );
+/// assert_eq!(grant_page(partial, 2), None);
+/// ```
 pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryAddress> {
     let off = i.checked_mul(PAGE_SIZE)?;
     // The whole page must fit: a trailing partial page is not one of the grant's pages.
@@ -105,14 +166,27 @@ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryA
 /// the top-level table (what the IOMMU's stream table entry (STE) or context descriptor points at), `allocate_page_frame`
 /// supplies intermediate tables, `physical_to_pointer` is the transform of the domain (a [`Mapper`]
 /// of `VirtualDeviceAddress`), and `F` is the format.
-/// Every page is mapped IOVA == PA with its region's [`DirectMemoryAccessRegion::flags`]; overlapping regions fail
-/// with [`Error::AlreadyMapped`]. A caller who reopens a domain names `VirtualDeviceAddress` as
-/// the fourth parameter, because the default is a CPU's mapper.
+/// Every page is mapped IOVA == PA with its region's [`DirectMemoryAccessRegion::flags`]. A
+/// caller who reopens a domain names `VirtualDeviceAddress` as the fourth parameter, because the
+/// default is a CPU's mapper.
 ///
 /// # Safety
 /// `root` and every frame `allocate_page_frame` returns must be zeroed and page-aligned, and `physical_to_pointer`
 /// must satisfy [`Mapper`]'s contract (the tables are reachable through it). The caller owns `root`
 /// and must not install it anywhere until this returns `Ok`.
+///
+/// # Errors
+///
+/// - [`Error::PhysicalAddressMisaligned`] and [`Error::PhysicalRegionOverflow`]: from
+///   [`grant_pages`], for an unaligned base or a region whose end wraps `u64`.
+/// - [`Error::BadRegion`]: from the defensive `grant_page(...).ok_or(Error::BadRegion)?`, proved
+///   unreachable for an accepted grant by `a_page_index_below_the_count_always_resolves`.
+/// - [`Error::WrongHalf`], [`Error::NotCanonical`], [`Error::ReservedPage`],
+///   [`Error::PhysicalAddressOutOfRange`], [`Error::OutOfPageFrames`], [`Error::FrameMisaligned`]
+///   and [`Error::AlreadyMapped`]: from [`Mapper::map`] for a granted page or an allocator frame,
+///   with the causes given under `map`. `VirtualAddressMisaligned` is not returned: `grant_page`
+///   yields page-aligned addresses, and `grant_pages` already refuses an unaligned base.
+#[doc = include_str!("domain/build_identity_domain.md")]
 pub unsafe fn build_identity_domain<A, P, F>(
     root: PhysicalMemoryAddress,
     allocate_page_frame: A,
@@ -124,8 +198,8 @@ where
     P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
     F: PageFormat,
 {
-    // IOVA == PA in the low half, so the WrongHalf guard refuses a region in the high half, which
-    // the IOMMU would never consult.
+    // IOVA == PA in the low half, so the half check refuses a region in the high half, which the
+    // IOMMU would never consult.
     // SAFETY: forwarded from this function's contract.
     let mut m = unsafe {
         Mapper::<A, P, F, VirtualDeviceAddress>::new(
@@ -353,7 +427,7 @@ mod tests {
     // A synthetic physical address space: the tests choose "physical" addresses in the low half
     // every format can express, and the host frames sit behind `physical_to_pointer`. A host allocator's
     // addresses need not lie in the low half (on aarch64 Linux they do not), and
-    // `build_identity_domain` rightly refuses those with `Error::WrongHalf`.
+    // `build_identity_domain` rightly refuses those with `Error::NotCanonical`.
 
     const fn physical(value: u64) -> PhysicalMemoryAddress {
         PhysicalMemoryAddress::new(value)

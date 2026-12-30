@@ -166,8 +166,8 @@ where
     V: VirtualAddressKind,
 {
     /// # Safety
-    /// `root` must be a zeroed, page-aligned frame, and `physical_to_pointer` must satisfy the contract in
-    /// the type's docs.
+    /// `root` must be a page-aligned frame that is zeroed, or that holds tables of format `F` built
+    /// under this contract, and `physical_to_pointer` must satisfy the contract in the type's docs.
     ///
     /// Every frame `allocate_page_frame` returns must also be page-aligned, owned exclusively by this
     /// mapper from the moment it is returned (no live leaf maps it, and nothing else holds a
@@ -176,6 +176,7 @@ where
     /// undefined behavior. A misaligned or out-of-range frame is refused with
     /// [`Error::FrameMisaligned`] or [`Error::PhysicalAddressOutOfRange`] before it is touched; the
     /// rest the mapper cannot check.
+    #[doc = include_str!("mapper/new.md")]
     pub unsafe fn new(
         root: PhysicalMemoryAddress,
         half: Half,
@@ -223,43 +224,23 @@ where
     /// Map one 4 KiB page. Walks the levels, creating tables as needed, and writes a leaf at the
     /// bottom.
     ///
-    /// # Examples
+    /// # Errors
     ///
-    /// Real aarch64 tables in host memory; the pointer arithmetic is the kernel's:
-    ///
-    /// ```
-    /// # use std::cell::RefCell;
-    /// # use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
-    /// # use page_tables::{Aarch64, Flags, Half, Error, Mapper, PageTable};
-    /// # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
-    /// # let mut fresh = || {
-    /// #     let p = Box::into_raw(Box::new(PageTable::new()));
-    /// #     tables.borrow_mut().push(p);
-    /// #     PhysicalMemoryAddress::new(p as u64)
-    /// # };
-    /// # let root = fresh();
-    /// # let to_ptr = (|physical_address: PhysicalMemoryAddress| physical_address.get() as *mut PageTable) as fn(PhysicalMemoryAddress) -> *mut PageTable;
-    /// # // SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table, and these "physical" addresses ARE
-    /// # // host addresses, so the identity cast is the transform.
-    /// # let mut m: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
-    /// #     unsafe { Mapper::new(root, Half::Low, || Some(fresh()), to_ptr) };
-    /// let (frame, page) = (PhysicalMemoryAddress::new, VirtualCpuAddress::new);
-    /// // A user text page. There is no writable-and-executable constructor to pass here at all.
-    /// m.map(page(0x40_0000), frame(0x4000_0000), Flags::user_code()).unwrap();
-    /// let (physical_address, flags) = m.translate(page(0x40_0000)).unwrap();
-    /// assert!(physical_address.get() == 0x4000_0000 && flags.is_user_executable() && !flags.is_writable());
-    ///
-    /// // Overwriting a live mapping would go valid to valid and leak the old frame: refused.
-    /// assert_eq!(m.map(page(0x40_0000), frame(0x5000_0000), Flags::user_data()), Err(Error::AlreadyMapped));
-    /// // A kernel address in user tables is a mapping the CPU would never consult.
-    /// let kernel = m.map(page(0xffff_0000_0000_0000), frame(0x4000_0000), Flags::kernel_data());
-    /// assert_eq!(kernel, Err(Error::WrongHalf));
-    /// # drop(m); // the mapper borrows the tables; it goes first
-    /// # for p in tables.borrow_mut().drain(..) {
-    /// #     // SAFETY: each `p` came from `Box::into_raw` above and is registered exactly once.
-    /// #     unsafe { drop(Box::from_raw(p)) };
-    /// # }
-    /// ```
+    /// - [`Error::WrongHalf`]: `virtual_address` is in the other half for `self.half()`.
+    /// - [`Error::NotCanonical`]: `virtual_address` is canonical to neither half.
+    /// - [`Error::ReservedPage`]: `self.half()` is [`Half::Low`] and `virtual_address` is at or
+    ///   above [`PageFormat::LOW_HALF_MAPPING_END`].
+    /// - [`Error::VirtualAddressMisaligned`]: `virtual_address` is not 4 KiB-aligned.
+    /// - [`Error::PhysicalAddressMisaligned`]: `physical_address` is not 4 KiB-aligned.
+    /// - [`Error::PhysicalAddressOutOfRange`]: `physical_address` has a bit outside
+    ///   [`PageFormat::PHYSICAL_ADDRESS_MASK`].
+    /// - [`Error::OutOfPageFrames`]: the allocator returns `None` for an intermediate table.
+    /// - [`Error::FrameMisaligned`]: the allocator returns a frame not 4 KiB-aligned.
+    /// - [`Error::PhysicalAddressOutOfRange`]: the allocator returns a frame with a bit outside
+    ///   the mask.
+    /// - [`Error::AlreadyMapped`]: a leaf is already present at `virtual_address`, or a block entry
+    ///   lies above it.
+    #[doc = include_str!("mapper/map.md")]
     pub fn map(
         &mut self,
         virtual_address: V,
@@ -325,11 +306,28 @@ where
     /// **Map one leaf of `size`**: a 4 KiB page (exactly [`map`](Self::map)), or a 2 MiB or 1 GiB
     /// block written one or two levels up, with the tables above it created as needed.
     ///
-    /// Refuses a misaligned `virtual_address` or `physical_address` (both must be multiples of `size`), a size the format
-    /// cannot encode ([`Error::UnsupportedSize`]), an existing block at or above the block's slot
-    /// ([`Error::AlreadyMapped`]), and a table in the slot itself, **even an empty one**
-    /// ([`Error::TableInBlockSlot`]): taking over a table slot would orphan the table frame, and the
-    /// mapper does not own frames to free them.
+    /// # Errors
+    ///
+    /// - For [`PageSize::FourKibibytes`] it delegates to [`map`](Self::map) and returns that
+    ///   method's errors.
+    /// - [`Error::WrongHalf`] and [`Error::NotCanonical`]: as in [`map`](Self::map).
+    /// - [`Error::ReservedPage`]: a low-half mapping's `virtual_address + size.size_bytes()` passes
+    ///   [`PageFormat::LOW_HALF_MAPPING_END`].
+    /// - [`Error::VirtualAddressMisaligned`]: `virtual_address` is not a multiple of
+    ///   `size.size_bytes()`.
+    /// - [`Error::PhysicalAddressMisaligned`]: `physical_address` is not a multiple of
+    ///   `size.size_bytes()`.
+    /// - [`Error::PhysicalAddressOutOfRange`]: `physical_address` or an allocator frame has a bit
+    ///   outside [`PageFormat::PHYSICAL_ADDRESS_MASK`].
+    /// - [`Error::UnsupportedSize`]: the format has no leaf of `size` (`Vtd` and `AmdVi` for 2 MiB
+    ///   or 1 GiB).
+    /// - [`Error::OutOfPageFrames`], [`Error::FrameMisaligned`] and
+    ///   [`Error::PhysicalAddressOutOfRange`]: from the allocator, as in [`map`](Self::map).
+    /// - [`Error::AlreadyMapped`]: a block lies above the slot, or a leaf is already present.
+    /// - [`Error::TableInBlockSlot`]: a table pointer occupies the slot the block would take, even
+    ///   an empty one: taking over a table slot would orphan the table frame, and the mapper does
+    ///   not own frames to free them.
+    #[doc = include_str!("mapper/map_block.md")]
     pub fn map_block(
         &mut self,
         virtual_address: V,
@@ -399,9 +397,27 @@ where
     /// ([`PageSize::largest_fitting`], where that is proved), so this maps exactly the pages
     /// [`map_range`](Self::map_range) would. `largest` is the caller's, because only it knows what
     /// the machine supports (x86 has 1 GiB leaves only where `CPUID` says so). `virtual_address`, `physical_address` and `len`
-    /// must be page-aligned. A span whose last page lies outside [`PageFormat::PHYSICAL_ADDRESS_MASK`]
-    /// is refused whole with [`Error::PhysicalAddressOutOfRange`], before anything is mapped. Not
-    /// atomic: on an error, what was mapped before it stays mapped.
+    /// must be page-aligned. A span that fails partway leaves what was mapped before the error
+    /// mapped.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::SpanLengthMisaligned`]: `len` is not a multiple of [`PAGE_SIZE`].
+    /// - [`Error::BadRegion`]: `virtual_address + len` passes `u64::MAX`.
+    /// - [`Error::PhysicalRegionOverflow`]: `physical_address + len` passes `u64::MAX`.
+    /// - [`Error::PhysicalAddressMisaligned`]: once, for a `physical_address` that is not
+    ///   4 KiB-aligned.
+    /// - [`Error::PhysicalAddressOutOfRange`]: `physical_address` or the last page of a non-empty
+    ///   span has a bit outside [`PageFormat::PHYSICAL_ADDRESS_MASK`].
+    /// - [`Error::WrongHalf`], [`Error::NotCanonical`], [`Error::ReservedPage`],
+    ///   [`Error::VirtualAddressMisaligned`] for a `virtual_address` that is not 4 KiB-aligned
+    ///   when the span is not empty, [`Error::PhysicalAddressOutOfRange`],
+    ///   [`Error::UnsupportedSize`], [`Error::OutOfPageFrames`], [`Error::FrameMisaligned`],
+    ///   [`Error::AlreadyMapped`] and [`Error::TableInBlockSlot`]: from the per-leaf
+    ///   [`map_block`](Self::map_block) call, for the input each names there. A span that is not
+    ///   aligned to a block is mapped with smaller leaves, so the block alignment causes do not
+    ///   arise here.
+    #[doc = include_str!("mapper/map_span.md")]
     pub fn map_span(
         &mut self,
         virtual_address: V,
@@ -457,7 +473,25 @@ where
     /// length overflows) is refused whole with [`Error::BadRegion`], one whose physical end
     /// passes `u64::MAX` with [`Error::PhysicalRegionOverflow`], and one whose last page lies
     /// outside [`PageFormat::PHYSICAL_ADDRESS_MASK`] with [`Error::PhysicalAddressOutOfRange`],
-    /// before anything is mapped.
+    /// before anything is mapped. A run that fails partway leaves what was mapped before the
+    /// error mapped.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::BadRegion`]: `count * PAGE_SIZE` overflows `u64`, or `virtual_address + span`
+    ///   passes `u64::MAX`.
+    /// - [`Error::PhysicalRegionOverflow`]: `physical_address + span` passes `u64::MAX`.
+    /// - [`Error::PhysicalAddressMisaligned`]: once, for a `physical_address` that is not
+    ///   4 KiB-aligned.
+    /// - [`Error::PhysicalAddressOutOfRange`]: `physical_address` or the last page of a non-empty
+    ///   run has a bit outside [`PageFormat::PHYSICAL_ADDRESS_MASK`].
+    /// - [`Error::WrongHalf`], [`Error::NotCanonical`], [`Error::ReservedPage`],
+    ///   [`Error::VirtualAddressMisaligned`] for a `virtual_address` that is not 4 KiB-aligned
+    ///   when the run is not empty, [`Error::PhysicalAddressOutOfRange`],
+    ///   [`Error::OutOfPageFrames`], [`Error::FrameMisaligned`] and [`Error::AlreadyMapped`]:
+    ///   from the per-page [`map`](Self::map) call, for the input each names there. The block
+    ///   alignment causes do not arise here.
+    #[doc = include_str!("mapper/map_range.md")]
     pub fn map_range(
         &mut self,
         virtual_address: V,
@@ -501,38 +535,14 @@ where
     ///
     /// Returns a [`TranslationLookasideBufferFlush`] you cannot ignore.
     ///
-    /// # Examples
+    /// # Errors
     ///
-    /// ```
-    /// # use std::cell::RefCell;
-    /// # use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
-    /// # use page_tables::{Aarch64, Flags, Half, Error, Mapper, PageTable};
-    /// # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
-    /// # let mut fresh = || {
-    /// #     let p = Box::into_raw(Box::new(PageTable::new()));
-    /// #     tables.borrow_mut().push(p);
-    /// #     PhysicalMemoryAddress::new(p as u64)
-    /// # };
-    /// # let root = fresh();
-    /// # let to_ptr = (|physical_address: PhysicalMemoryAddress| physical_address.get() as *mut PageTable) as fn(PhysicalMemoryAddress) -> *mut PageTable;
-    /// # // SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table, and these "physical" addresses ARE
-    /// # // host addresses, so the identity cast is the transform.
-    /// # let mut m: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
-    /// #     unsafe { Mapper::new(root, Half::Low, || Some(fresh()), to_ptr) };
-    /// # let page = VirtualCpuAddress::new;
-    /// # m.map(page(0x40_0000), PhysicalMemoryAddress::new(0x4000_0000), Flags::user_code()).unwrap();
-    /// let (freed, flush) = m.unmap(page(0x40_0000)).unwrap();
-    /// assert_eq!(freed.get(), 0x4000_0000);
-    /// flush.flush(|virtual_address| assert_eq!(virtual_address, page(0x40_0000))); // the kernel's `tlbi vaae1is` goes here
-    /// assert!(m.translate(page(0x40_0000)).is_none());
-    /// m.map(page(0x40_0000), PhysicalMemoryAddress::new(0x5000_0000), Flags::user_data()).unwrap(); // free again
-    /// # let _ = Error::AlreadyMapped;
-    /// # drop(m); // the mapper borrows the tables; it goes first
-    /// # for p in tables.borrow_mut().drain(..) {
-    /// #     // SAFETY: each `p` came from `Box::into_raw` above and is registered exactly once.
-    /// #     unsafe { drop(Box::from_raw(p)) };
-    /// # }
-    /// ```
+    /// - [`Error::WrongHalf`]: `virtual_address` is in the other half.
+    /// - [`Error::NotCanonical`]: `virtual_address` is canonical to neither half.
+    /// - [`Error::VirtualAddressMisaligned`]: `virtual_address` is not 4 KiB-aligned.
+    /// - [`Error::NotMapped`]: no present entry leads to `virtual_address`.
+    /// - [`Error::InsideBlock`]: an intermediate entry above `virtual_address` is a block.
+    #[doc = include_str!("mapper/unmap.md")]
     pub fn unmap(
         &mut self,
         virtual_address: V,
@@ -591,6 +601,7 @@ where
     /// store makes the page unreachable, where clearing its leaves would leave it linked. The
     /// [`TranslationLookasideBufferFlush`]'s [`address`](TranslationLookasideBufferFlush::address) is `base`, and it must be discharged by an
     /// invalidation that reaches non-leaf entries for the whole span (a by-ASID flush does).
+    #[doc = include_str!("mapper/unlink_table.md")]
     pub fn unlink_table(
         &mut self,
         virtual_address: V,
@@ -632,6 +643,7 @@ where
     /// Walk the tables and report what a virtual address actually maps to. This is what the hardware
     /// does on every access, in silicon, and it is worth having in software: it is the only way to
     /// *check* that the tables say what you think they say.
+    #[doc = include_str!("mapper/translate.md")]
     pub fn translate(&self, virtual_address: V) -> Option<(PhysicalMemoryAddress, Flags)> {
         let virtual_address = virtual_address.get();
         if !F::is_in_half(self.half, virtual_address) {
@@ -688,6 +700,7 @@ where
     /// handler would fault the kernel; the caller says which frames are safe to read.
     ///
     /// Name: ratified 2026-11-20 (UTC).
+    #[doc = include_str!("mapper/walk.md")]
     pub fn walk(
         &self,
         virtual_address: V,
