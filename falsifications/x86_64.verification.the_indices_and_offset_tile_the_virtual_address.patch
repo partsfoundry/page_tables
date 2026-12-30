@@ -15,14 +15,14 @@ from `virtual_address` for any address whose top and bottom index fields are not
 **The index math is shared and the proof is not.** The `aarch64` and `sv39` records break the
 same default method in `lib.rs` two other ways.
 
-Region: 1 src/page_format.rs PageFormat::index sha256:224170e8f64662606920f0003287f0801c3bec40823ca41db05963d69c4f6087
+Region: 1 src/page_format.rs PageFormat::index sha256:a4c8e8f582f25bbb93973171226658090c7cf32760f996b03e5306edb472a366
 
 diff --git a/src/page_format.rs b/src/page_format.rs
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -166,7 +166,7 @@
-     /// covers the highest translated bits; each lower level shifts down by 9. Derived from
-     /// [`LEVELS`](Self::LEVELS) so it is right for both a 4- and a 3-level walk.
+@@ -300,7 +300,7 @@
+     /// assert_eq!(Aarch64::index(0x40_1000, 3), 1);
+     /// ```
      fn index(virtual_address: u64, level: usize) -> usize {
 -        let shift = 9 * (Self::LEVELS - 1 - level) as u32 + 12;
 +        let shift = 9 * level as u32 + 12;

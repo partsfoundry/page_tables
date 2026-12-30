@@ -13,13 +13,13 @@ address and `0` in the other, with the rest equal.
 **The index math is shared and the proof is not.** The `aarch64` and `sv39` records break the
 stride and the field width; this one leaves both right and breaks the reduction.
 
-Region: 1 src/page_format.rs PageFormat::index sha256:0e45c45c330c387e3f2e3196975fc1261d262be5f933aab063d9047bee841d89
+Region: 1 src/page_format.rs PageFormat::index sha256:810b74b28fce2e07409e2bad542168f44bd7c3db7ac9d2a5bd54126e6792d394
 
 diff --git a/src/page_format.rs b/src/page_format.rs
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -167,7 +167,7 @@
-     /// [`LEVELS`](Self::LEVELS) so it is right for both a 4- and a 3-level walk.
+@@ -301,7 +301,7 @@
+     /// ```
      fn index(virtual_address: u64, level: usize) -> usize {
          let shift = 9 * (Self::LEVELS - 1 - level) as u32 + 12;
 -        ((virtual_address >> shift) & 0x1ff) as usize
