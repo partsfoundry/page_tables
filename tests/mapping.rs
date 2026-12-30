@@ -1009,6 +1009,7 @@ fn an_error_displays_and_is_an_error() {
         Error::OutOfPageFrames,
         Error::VirtualAddressMisaligned,
         Error::PhysicalAddressMisaligned,
+        Error::PhysicalAddressOutOfRange,
         Error::SpanLengthMisaligned,
         Error::FrameMisaligned,
         Error::AlreadyMapped,
@@ -1027,6 +1028,157 @@ fn an_error_displays_and_is_an_error() {
         takes_error(&e);
         assert!(!e.to_string().is_empty());
     }
+}
+
+/// **Each format exposes its physical address mask**: aarch64 bits [47:12], Sv39 and Sv39Mae bits
+/// [55:12], and IA-32e, VT-d and AMD-Vi bits [51:12].
+#[test]
+fn each_format_exposes_its_physical_address_mask() {
+    assert_eq!(Aarch64::PHYSICAL_ADDRESS_MASK, 0x0000_ffff_ffff_f000);
+    assert_eq!(Sv39::PHYSICAL_ADDRESS_MASK, 0x00ff_ffff_ffff_f000);
+    assert_eq!(Sv39Mae::PHYSICAL_ADDRESS_MASK, 0x00ff_ffff_ffff_f000);
+    assert_eq!(Ia32e::PHYSICAL_ADDRESS_MASK, 0x000f_ffff_ffff_f000);
+    assert_eq!(Vtd::PHYSICAL_ADDRESS_MASK, 0x000f_ffff_ffff_f000);
+    assert_eq!(AmdVi::PHYSICAL_ADDRESS_MASK, 0x000f_ffff_ffff_f000);
+}
+
+/// **A physical address outside the format's mask is refused as such**, and alignment is checked
+/// before the mask: Aarch64's mask stops at bit 47.
+#[test]
+fn a_physical_address_outside_the_mask_is_refused_and_alignment_comes_first() {
+    let pool = Pool::new(16);
+    let mut m = pool.mapper(Half::Low);
+    let too_wide = physical(0x0001_0000_0000_0000);
+    let both = physical(0x0001_0000_0000_0001);
+    let f = Flags::user_data();
+
+    assert_eq!(
+        m.map(virtual_cpu(0x40_0000), too_wide, f),
+        Err(Error::PhysicalAddressOutOfRange)
+    );
+    assert_eq!(
+        m.map_block(
+            virtual_cpu(0x4000_0000),
+            too_wide,
+            PageSize::TwoMebibytes,
+            f
+        ),
+        Err(Error::PhysicalAddressOutOfRange)
+    );
+    assert_eq!(
+        m.map_range(virtual_cpu(0x40_0000), too_wide, 1, f),
+        Err(Error::PhysicalAddressOutOfRange)
+    );
+    assert_eq!(
+        m.map_span(
+            virtual_cpu(0x40_0000),
+            too_wide,
+            PAGE_SIZE,
+            f,
+            PageSize::FourKibibytes
+        ),
+        Err(Error::PhysicalAddressOutOfRange)
+    );
+
+    assert_eq!(
+        m.map(virtual_cpu(0x40_0000), both, f),
+        Err(Error::PhysicalAddressMisaligned)
+    );
+    assert_eq!(
+        m.map_block(virtual_cpu(0x4000_0000), both, PageSize::TwoMebibytes, f),
+        Err(Error::PhysicalAddressMisaligned)
+    );
+    assert_eq!(
+        m.map_range(virtual_cpu(0x40_0000), both, 1, f),
+        Err(Error::PhysicalAddressMisaligned)
+    );
+    assert_eq!(
+        m.map_span(
+            virtual_cpu(0x40_0000),
+            both,
+            PAGE_SIZE,
+            f,
+            PageSize::FourKibibytes
+        ),
+        Err(Error::PhysicalAddressMisaligned)
+    );
+    assert_eq!(pool.remaining(), 16, "a refused mapping took a table frame");
+}
+
+/// **An allocator frame outside the mask is refused before it is dereferenced**: `map` answers
+/// `PhysicalAddressOutOfRange` and never calls `physical_to_pointer` on the frame.
+#[test]
+fn an_out_of_range_frame_from_the_allocator_is_refused_before_dereference() {
+    let pool = Pool::new(16);
+    // `Pool::mapper_over`'s pointer panics on any frame the pool does not own, so a call on the
+    // returned address would fail the test.
+    let mut m = pool.mapper_over(Half::Low, || Some(physical(0x0001_0000_0000_0000)));
+    assert_eq!(
+        m.map(
+            virtual_cpu(0x40_0000),
+            physical(0x4000_0000),
+            Flags::user_data()
+        ),
+        Err(Error::PhysicalAddressOutOfRange)
+    );
+    assert!(m.translate(virtual_cpu(0x40_0000)).is_none());
+}
+
+/// **A run whose last page lies outside the mask is refused whole**: two pages from Aarch64's last
+/// in-mask page answer `PhysicalAddressOutOfRange` and leave nothing mapped, while one page there
+/// maps.
+#[test]
+fn a_run_whose_last_page_is_outside_the_mask_is_refused_whole() {
+    let last = 0x0000_ffff_ffff_f000;
+    for span in [false, true] {
+        let pool = Pool::new(16);
+        let mut m = pool.mapper(Half::Low);
+        let result = if span {
+            m.map_span(
+                virtual_cpu(0x40_0000),
+                physical(last),
+                2 * PAGE_SIZE,
+                Flags::user_data(),
+                PageSize::FourKibibytes,
+            )
+        } else {
+            m.map_range(
+                virtual_cpu(0x40_0000),
+                physical(last),
+                2,
+                Flags::user_data(),
+            )
+        };
+        assert_eq!(result, Err(Error::PhysicalAddressOutOfRange), "span {span}");
+        assert_eq!(pool.remaining(), 16, "a refused run took a table frame");
+        assert!(m.translate(virtual_cpu(0x40_0000)).is_none());
+    }
+
+    let pool = Pool::new(16);
+    let mut m = pool.mapper(Half::Low);
+    m.map_range(
+        virtual_cpu(0x40_0000),
+        physical(last),
+        1,
+        Flags::user_data(),
+    )
+    .unwrap();
+    assert_eq!(
+        m.translate(virtual_cpu(0x40_0000)).map(|(p, _)| p),
+        Some(physical(last))
+    );
+    m.map_span(
+        virtual_cpu(0x40_1000),
+        physical(last),
+        PAGE_SIZE,
+        Flags::user_data(),
+        PageSize::FourKibibytes,
+    )
+    .unwrap();
+    assert_eq!(
+        m.translate(virtual_cpu(0x40_1000)).map(|(p, _)| p),
+        Some(physical(last))
+    );
 }
 
 /// A frame from the allocator may hold anything. A new table must start empty all the same, or the

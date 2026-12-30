@@ -22,7 +22,7 @@ diff --git a/src/sv39.rs b/src/sv39.rs
 index 0f14b65..fbdc249 100644
 --- a/src/sv39.rs
 +++ b/src/sv39.rs
-@@ -97,7 +97,7 @@
+@@ -100,7 +100,7 @@
      fn table_entry(physical_address: PhysicalMemoryAddress, _level: usize) -> u64 {
          let physical_address = physical_address.get();
          // A pointer PTE: PPN plus V, and R=W=X=0 (that zero is what marks it a pointer, not a leaf).

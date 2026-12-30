@@ -16,7 +16,7 @@ diff --git a/src/sv39.rs b/src/sv39.rs
 index 0f14b65..fe6949f 100644
 --- a/src/sv39.rs
 +++ b/src/sv39.rs
-@@ -139,10 +139,7 @@
+@@ -142,10 +142,7 @@
          flags: Flags,
          size: PageSize,
      ) -> Option<u64> {

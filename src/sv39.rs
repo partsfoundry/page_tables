@@ -87,6 +87,7 @@ impl PageFormat for Sv39 {
     const LEVELS: usize = 3;
     const SPLIT_SHIFT: u32 = 38;
     const LOW_HALF_MAPPING_END: u64 = 1 << Self::SPLIT_SHIFT;
+    const PHYSICAL_ADDRESS_MASK: u64 = 0x00ff_ffff_ffff_f000;
 
     fn is_present(entry: u64) -> bool {
         entry & V != 0
@@ -228,6 +229,7 @@ impl PageFormat for Sv39Mae {
     const LEVELS: usize = Sv39::LEVELS;
     const SPLIT_SHIFT: u32 = Sv39::SPLIT_SHIFT;
     const LOW_HALF_MAPPING_END: u64 = Sv39::LOW_HALF_MAPPING_END;
+    const PHYSICAL_ADDRESS_MASK: u64 = Sv39::PHYSICAL_ADDRESS_MASK;
 
     fn is_present(entry: u64) -> bool {
         Sv39::is_present(entry)

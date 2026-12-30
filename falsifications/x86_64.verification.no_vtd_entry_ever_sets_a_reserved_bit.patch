@@ -48,7 +48,7 @@ Region: 1 src/x86_64.rs VTD_PHYSICAL_ADDRESS_MASK sha256:632ebb132b2eba043e70881
 diff --git a/src/x86_64.rs b/src/x86_64.rs
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -252,7 +252,7 @@
+@@ -264,7 +264,7 @@
  /// width `Ia32e::PHYSICAL_ADDRESS_MASK` uses, because nothing this kernel runs names a wider physical address
  /// yet; VT-d's actual width is `CAP_REG.MGAW`-defined and this driver has not needed to narrow to
  /// it (`kernel/src/arch/x86_64/iommu.rs`'s BUGS says why).

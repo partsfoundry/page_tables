@@ -23,7 +23,7 @@ diff --git a/src/domain.rs b/src/domain.rs
 index cf99e0c..2bb2b80 100644
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -64,7 +64,7 @@
+@@ -95,7 +95,7 @@
  pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryAddress> {
      let off = i.checked_mul(PAGE_SIZE)?;
      // The whole page must fit: a trailing partial page is not one of the grant's pages.

@@ -15,7 +15,7 @@ Region: 1 src/page_size.rs PageSize::largest_fitting sha256:fadce15397b532b915ec
 diff --git a/src/page_size.rs b/src/page_size.rs
 --- a/src/page_size.rs
 +++ b/src/page_size.rs
-@@ -75,7 +75,7 @@
+@@ -81,7 +81,7 @@
              (virtual_address | physical_address) & (bytes - 1) == 0 && remaining >= bytes
          }
          let allowed = largest.levels_above_bottom();

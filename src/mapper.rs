@@ -24,6 +24,11 @@ pub enum Error {
     ///
     /// Name: provisional, minted 2026-12-30 (UTC).
     PhysicalAddressMisaligned,
+    /// A physical address or allocator frame has a bit outside the format's
+    /// [`PageFormat::PHYSICAL_ADDRESS_MASK`].
+    ///
+    /// Name: provisional, minted 2026-12-30 (UTC).
+    PhysicalAddressOutOfRange,
     /// A [`Mapper::map_span`] length is not a multiple of [`PAGE_SIZE`].
     ///
     /// Name: provisional, minted 2026-12-30 (UTC).
@@ -100,6 +105,9 @@ impl core::fmt::Display for Error {
             Error::PhysicalAddressMisaligned => {
                 "the physical address is not aligned as the mapping needs"
             }
+            Error::PhysicalAddressOutOfRange => {
+                "the physical address is outside the bits the format can encode"
+            }
             Error::SpanLengthMisaligned => "the span length is not a multiple of the page size",
             Error::FrameMisaligned => "the allocator returned a frame that is not page-aligned",
             Error::AlreadyMapped => "something is already mapped here",
@@ -165,8 +173,9 @@ where
     /// mapper from the moment it is returned (no live leaf maps it, and nothing else holds a
     /// reference into it), and reachable through `physical_to_pointer`. The safe methods zero each such
     /// frame through that pointer, so a frame that breaks any of these makes safe code reach
-    /// undefined behavior. A misaligned frame is refused with [`Error::FrameMisaligned`] before it
-    /// is touched; the rest the mapper cannot check.
+    /// undefined behavior. A misaligned or out-of-range frame is refused with
+    /// [`Error::FrameMisaligned`] or [`Error::PhysicalAddressOutOfRange`] before it is touched; the
+    /// rest the mapper cannot check.
     pub unsafe fn new(
         root: PhysicalMemoryAddress,
         half: Half,
@@ -189,6 +198,9 @@ where
         let new = (self.allocate_page_frame)().ok_or(Error::OutOfPageFrames)?;
         if !new.is_multiple_of(PAGE_SIZE) {
             return Err(Error::FrameMisaligned);
+        }
+        if new.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
         }
         // SAFETY: a fresh, page-aligned frame the allocator gave up exclusively, reachable through
         // `physical_to_pointer`, per `new`'s contract.
@@ -267,6 +279,9 @@ where
         if !physical_address.is_multiple_of(PAGE_SIZE) {
             return Err(Error::PhysicalAddressMisaligned);
         }
+        if physical_address.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
+        }
 
         let mut table_physical_address = self.root;
 
@@ -338,6 +353,9 @@ where
         if !physical_address.is_multiple_of(bytes) {
             return Err(Error::PhysicalAddressMisaligned);
         }
+        if physical_address.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
+        }
         let leaf = F::block_entry(physical_address, flags, size).ok_or(Error::UnsupportedSize)?;
         // Every CPU format here has at least three levels, so a 1 GiB block (two up) always has a
         // level to sit at; a format with fewer would have declined above.
@@ -402,6 +420,18 @@ where
         if physical_address.checked_add(len).is_none() {
             return Err(Error::PhysicalRegionOverflow);
         }
+        if !physical_address.get().is_multiple_of(PAGE_SIZE) {
+            return Err(Error::PhysicalAddressMisaligned);
+        }
+        if physical_address.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
+        }
+        if len != 0 {
+            let last_page = PhysicalMemoryAddress::new(physical_address.get() + len - PAGE_SIZE);
+            if last_page.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+                return Err(Error::PhysicalAddressOutOfRange);
+            }
+        }
         let mut done = 0;
         while done < len {
             let size = PageSize::largest_fitting(
@@ -438,6 +468,18 @@ where
         }
         if physical_address.checked_add(span).is_none() {
             return Err(Error::PhysicalRegionOverflow);
+        }
+        if !physical_address.get().is_multiple_of(PAGE_SIZE) {
+            return Err(Error::PhysicalAddressMisaligned);
+        }
+        if physical_address.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
+        }
+        if count != 0 {
+            let last_page = PhysicalMemoryAddress::new(physical_address.get() + span - PAGE_SIZE);
+            if last_page.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
+                return Err(Error::PhysicalAddressOutOfRange);
+            }
         }
         for i in 0..count {
             self.map(

@@ -12,7 +12,7 @@ Region: 1 src/sv39.rs Sv39::attributes sha256:fe029f57e216675ffa956064cf45ba0bcb
 diff --git a/src/sv39.rs b/src/sv39.rs
 --- a/src/sv39.rs
 +++ b/src/sv39.rs
-@@ -63,7 +63,7 @@
+@@ -67,7 +67,7 @@
          // Sv39 has one execute bit; the U bit decides at which privilege it applies (U-mode can
          // execute a U page, S-mode a non-U page, and never the other's). So the aarch64 PXN/UXN
          // split maps to X together with U.

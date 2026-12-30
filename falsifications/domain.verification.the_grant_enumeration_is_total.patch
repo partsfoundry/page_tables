@@ -21,7 +21,7 @@ diff --git a/src/domain.rs b/src/domain.rs
 index cf99e0c..c158dcd 100644
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -62,7 +62,7 @@
+@@ -93,7 +93,7 @@
  /// the enumeration is total for any region and index. Soundness rests on [`grant_pages`] flooring
  /// the count, and the whole-page test below is defense in depth.
  pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryAddress> {

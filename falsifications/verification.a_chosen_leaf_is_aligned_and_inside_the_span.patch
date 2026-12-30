@@ -16,7 +16,7 @@ Region: 1 src/page_size.rs PageSize::largest_fitting::fits sha256:f3343a7ebba96c
 diff --git a/src/page_size.rs b/src/page_size.rs
 --- a/src/page_size.rs
 +++ b/src/page_size.rs
-@@ -72,7 +72,7 @@
+@@ -78,7 +78,7 @@
              size: PageSize,
          ) -> bool {
              let bytes = size.size_bytes();

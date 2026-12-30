@@ -156,6 +156,7 @@ impl PageFormat for Aarch64 {
     const LEVELS: usize = 4;
     const SPLIT_SHIFT: u32 = 48;
     const LOW_HALF_MAPPING_END: u64 = 1 << Self::SPLIT_SHIFT;
+    const PHYSICAL_ADDRESS_MASK: u64 = crate::aarch64::PHYSICAL_ADDRESS_MASK;
 
     fn is_present(entry: u64) -> bool {
         entry & VALID != 0

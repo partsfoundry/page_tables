@@ -164,6 +164,7 @@ impl PageFormat for Ia32e {
     /// One page short of the half: the top page of the user half is never mapped, so no ring-3
     /// instruction can end at the canonical edge ([`PageFormat::LOW_HALF_MAPPING_END`] says why).
     const LOW_HALF_MAPPING_END: u64 = (1 << Self::SPLIT_SHIFT) - crate::PAGE_SIZE;
+    const PHYSICAL_ADDRESS_MASK: u64 = crate::x86_64::PHYSICAL_ADDRESS_MASK;
 
     fn is_present(entry: u64) -> bool {
         entry & P != 0
@@ -293,6 +294,7 @@ impl PageFormat for Vtd {
     const SPLIT_SHIFT: u32 = 48;
     /// The whole range: no CPU returns to an I/O virtual address.
     const LOW_HALF_MAPPING_END: u64 = 1 << Self::SPLIT_SHIFT;
+    const PHYSICAL_ADDRESS_MASK: u64 = VTD_PHYSICAL_ADDRESS_MASK;
 
     fn is_in_half(half: Half, virtual_address: u64) -> bool {
         half == Half::Low && virtual_address >> Self::SPLIT_SHIFT == 0
@@ -426,6 +428,7 @@ impl PageFormat for AmdVi {
     const SPLIT_SHIFT: u32 = 48;
     /// The whole range, as [`Vtd`]'s.
     const LOW_HALF_MAPPING_END: u64 = 1 << Self::SPLIT_SHIFT;
+    const PHYSICAL_ADDRESS_MASK: u64 = AMD_VI_PHYSICAL_ADDRESS_MASK;
 
     fn is_in_half(half: Half, virtual_address: u64) -> bool {
         half == Half::Low && virtual_address >> Self::SPLIT_SHIFT == 0

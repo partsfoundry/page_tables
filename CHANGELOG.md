@@ -12,6 +12,9 @@ sentence beside it.
   `TableInBlockSlot`, `NotCanonical`, `MapperHalfNotLow`), and `WalkEnd` gains `NotCanonical`;
   `Vtd` and `AmdVi` raise their ceiling to 48 bits with no high half, and `next_mapped` names its
   reserved-page, high-half and non-canonical refusals.
+- `PageFormat::PHYSICAL_ADDRESS_MASK` is public, and the mapper refuses a physical address or
+  allocator frame outside it with `Error::PhysicalAddressOutOfRange`, checking alignment before
+  the mask and refusing a run whose last page is outside the mask whole.
 - The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
 - `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
   (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.

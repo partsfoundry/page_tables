@@ -16,7 +16,7 @@ diff --git a/src/aarch64.rs b/src/aarch64.rs
 index 7912e79..3deec4b 100644
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -215,7 +215,7 @@
+@@ -218,7 +218,7 @@
              PageSize::TwoMebibytes | PageSize::OneGibibyte => Some(
                  (physical_address.get() & PHYSICAL_ADDRESS_MASK & !(size.size_bytes() - 1))
                      | Self::attributes(flags)

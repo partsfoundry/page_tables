@@ -45,9 +45,10 @@ and its address field holds a physical page number (PPN).
   would make a frame writable through one and executable through the other. A format translates
   `Flags` to and from its own descriptor bits.
 - `Error` says why the mapper refused a mapping: an address in the other half or canonical to
-  neither half, an unaligned virtual or physical address, a span length that is not whole pages, an
-  allocator frame that is not aligned, a region whose end wraps, an occupied slot or a table in a
-  block slot, and the rest of the refusal reasons. `TranslationLookasideBufferFlush` is the proof
+  neither half, an unaligned virtual or physical address, an address or frame outside the format's
+  physical address mask, a span length that is not whole pages, an allocator frame that is not
+  aligned, a region whose end wraps, an occupied slot or a table in a block slot, and the rest of
+  the refusal reasons. `TranslationLookasideBufferFlush` is the proof
   that a table changed, because the translation lookaside buffer (TLB) may still hold the old
   translation. `unmap` and `unlink_table` return one, and the caller discharges it
   with `.flush(invalidate)` or with the `unsafe` `assume_no_stale_entry`.
@@ -263,6 +264,9 @@ git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_span_maps_
   wraps.
 - The IOMMU formats' `SPLIT_SHIFT = 48` is a ceiling with no high half, not a split. Every address
   below 256 TiB is the low half, and an address at or above the ceiling answers `NotCanonical`.
+- A physical address or allocator frame with a bit outside the format's `PHYSICAL_ADDRESS_MASK`
+  is refused with `Error::PhysicalAddressOutOfRange`. Alignment is checked before the mask, so an
+  address that is both unaligned and too wide reports `PhysicalAddressMisaligned`.
 - `Ia32e` refuses to map the top page of the low half (`0x0000_7fff_ffff_f000`) with
   `Error::ReservedPage`; the other formats map the whole low half.
 - `PageTable::entries()` returns the raw entry words for reading only: the field is private and

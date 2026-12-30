@@ -21,7 +21,7 @@ diff --git a/src/aarch64.rs b/src/aarch64.rs
 index 7912e79..fa6e941 100644
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -168,7 +168,7 @@
+@@ -171,7 +171,7 @@
          // A table descriptor: address plus valid/table bits, no attributes. Permissions on an
          // intermediate table would be an additional restriction on everything beneath it; we want
          // the leaf to be the single source of truth.

@@ -20,7 +20,7 @@ diff --git a/src/x86_64.rs b/src/x86_64.rs
 index ec977be..4603794 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -175,7 +175,7 @@
+@@ -178,7 +178,7 @@
          let physical_address = physical_address.get();
          // Maximally permissive, because x86 ANDs the levels together and the leaf must be able to
          // grant anything.

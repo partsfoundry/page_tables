@@ -19,7 +19,7 @@ Region: 1 src/page_format.rs PageFormat::index sha256:0e45c45c330c387e3f2e319697
 diff --git a/src/page_format.rs b/src/page_format.rs
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -124,7 +124,7 @@
+@@ -167,7 +167,7 @@
      /// [`LEVELS`](Self::LEVELS) so it is right for both a 4- and a 3-level walk.
      fn index(virtual_address: u64, level: usize) -> usize {
          let shift = 9 * (Self::LEVELS - 1 - level) as u32 + 12;

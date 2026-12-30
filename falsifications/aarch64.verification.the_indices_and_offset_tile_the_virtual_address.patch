@@ -19,7 +19,7 @@ Region: 1 src/page_format.rs PageFormat::index sha256:224170e8f64662606920f00032
 diff --git a/src/page_format.rs b/src/page_format.rs
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -123,7 +123,7 @@
+@@ -166,7 +166,7 @@
      /// covers the highest translated bits; each lower level shifts down by 9. Derived from
      /// [`LEVELS`](Self::LEVELS) so it is right for both a 4- and a 3-level walk.
      fn index(virtual_address: u64, level: usize) -> usize {

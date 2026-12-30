@@ -109,6 +109,16 @@ pub trait PageFormat: private::Sealed {
     /// Name: provisional, minted 2026-12-08 (UTC).
     const LOW_HALF_MAPPING_END: u64;
 
+    /// **The physical address bits this format can encode**: a bit outside this mask is one the
+    /// format has no field for. aarch64: bits [47:12]; `Sv39` and `Sv39Mae`: bits [55:12];
+    /// `Ia32e`, `Vtd` and `AmdVi`: bits [51:12]. A physical address or allocator frame with a bit
+    /// outside `F::PHYSICAL_ADDRESS_MASK` is refused with [`Error::PhysicalAddressOutOfRange`]
+    /// before it is encoded or dereferenced. The mask test also fails for an unaligned address,
+    /// because bits [11:0] are clear, so a caller tests alignment first.
+    ///
+    /// Name: provisional, minted 2026-12-30 (UTC).
+    const PHYSICAL_ADDRESS_MASK: u64;
+
     /// Is this entry present (valid)?
     fn is_present(entry: u64) -> bool;
 
