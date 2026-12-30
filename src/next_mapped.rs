@@ -124,6 +124,20 @@ where
     F: PageFormat,
     V: VirtualAddressKind,
 {
+    /// **The first page mapped at or above `cursor`, reading at most `budget` entries**, the
+    /// descent included. A budget below [`PageFormat::LEVELS`] counts as `LEVELS`, so every call
+    /// that does not find a page moves past at least one.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::MapperHalfNotLow`]: `self.half()` is not [`Half::Low`].
+    /// - [`Error::WrongHalf`]: `cursor` is in the other half.
+    /// - [`Error::NotCanonical`]: `cursor` is canonical to neither half.
+    /// - [`Error::ReservedPage`]: `cursor` is in the low half above
+    ///   [`PageFormat::LOW_HALF_MAPPING_END`] (for example `Ia32e`'s reserved top page).
+    /// - [`Error::VirtualAddressMisaligned`]: `cursor` is not page-aligned.
+    ///
+    /// A `cursor` equal to [`PageFormat::LOW_HALF_MAPPING_END`] answers `Ok(NextMapped::End)`.
     #[doc = include_str!("next_mapped/next_mapped.md")]
     ///
     /// Name: provisional, minted 2026-12-10 (UTC).

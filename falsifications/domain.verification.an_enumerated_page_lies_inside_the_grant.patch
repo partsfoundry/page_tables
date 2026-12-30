@@ -16,16 +16,16 @@ needs the alignment assertion rather than containment alone.
 The other guard in `grant_pages`, the wrap check, is broken by the `a_grant_the_domain_cannot_
 express_is_refused` record instead, so the two patches are not copies.
 
-Region: 1 src/domain.rs grant_pages sha256:90d0d0e3c091c8a7ef9386a0ba95322b429f85cb2ee1090f8fccd5a0c6c5ce4b
+Region: 1 src/domain.rs grant_pages sha256:79b93650a78d90147706b6f9c897d4c98a6874d09fe9988622a4162e173129d1
 
 diff --git a/src/domain.rs b/src/domain.rs
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -75,11 +75,8 @@
- /// Refuses an unaligned `base` with [`Error::PhysicalAddressMisaligned`] (rounding down would map
- /// bytes below the grant, rounding up would shift it) and a `base + size` that wraps `u64` with
- /// [`Error::PhysicalRegionOverflow`] (such a region has no end). A trailing partial page is not
- /// refused and not mapped: the device reaches less than it was granted, never more.
+@@ -114,11 +114,8 @@
+ ///     assert_eq!(grant_pages(region)?, 3);
+ ///     Ok(())
+ /// }
+ /// ```
  pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
 -    if !r.base.is_multiple_of(PAGE_SIZE) {
 -        return Err(Error::PhysicalAddressMisaligned);

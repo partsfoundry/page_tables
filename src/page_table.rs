@@ -8,6 +8,16 @@ pub const ENTRIES: usize = 512;
 /// `repr(C, align(4096))` matters. Every format takes the entry's high bits as the next table's
 /// address and assumes the low 12 are zero, so a table must be page-aligned. This alignment is also
 /// what lets the host tests allocate real, correctly-aligned tables.
+///
+/// # Examples
+///
+/// ```
+/// use page_tables::{ENTRIES, PageTable};
+///
+/// let table = PageTable::new();
+/// assert_eq!(table.entries().len(), ENTRIES);
+/// assert_eq!(PageTable::default(), PageTable::new());
+/// ```
 #[repr(C, align(4096))]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PageTable {

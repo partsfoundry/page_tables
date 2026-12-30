@@ -20,6 +20,15 @@ use crate::{
 /// The same role as aarch64's `memory_attribute_indirection` module: the encoder below selects an entry by its `PWT`,
 /// `PCD` and `PAT` bits, and the value here is what that entry then means, so the two are one
 /// definition.
+///
+/// # Examples
+///
+/// ```
+/// use page_tables::x86_64::page_attribute_table;
+///
+/// assert_eq!(page_attribute_table::MODEL_SPECIFIC_REGISTER, 0x277);
+/// assert_eq!(page_attribute_table::VALUE, 0x0007_0406_0007_0106);
+/// ```
 #[doc(alias = "page attribute table")]
 #[doc(alias = "PAT")]
 #[doc(alias = "pat")]
@@ -107,6 +116,19 @@ pub(crate) const ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
 
 /// The `x86_64` four-level (IA-32e) page-table format (Intel SDM volume 3, "IA-32e Paging"). Named for Intel's own term, "IA-32e
 /// paging" (SDM volume 3, chapter 4), since `X86_64` is not camel case.
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::{Flags, Ia32e, PageFormat, PAGE_SIZE};
+///
+/// let frame = PhysicalMemoryAddress::new(0x4000_0000);
+/// let leaf = Ia32e::leaf_entry(frame, Flags::user_code());
+/// assert_eq!(Ia32e::entry_physical_address(leaf), frame);
+/// assert_eq!(Ia32e::leaf_flags(leaf), Flags::user_code());
+/// assert_eq!(Ia32e::LOW_HALF_MAPPING_END, (1 << 47) - PAGE_SIZE);
+/// ```
 #[doc(alias = "x86-64")]
 #[doc(alias = "x86_64")]
 #[doc(alias = "IA-32e paging")]
@@ -249,6 +271,22 @@ impl PageFormat for Ia32e {
 /// Write (1); bits 2 through 10 are reserved and checked (QEMU's `VTD_SPTE_PAGE_L1_RSVD_MASK`), so
 /// `Ia32e`'s `USER_SUPERVISOR` and `XD` would fault every DMA. A device has no privilege level and no execute
 /// permission here, and [`leaf_flags`](Vtd::leaf_flags) reports only write.
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::{Flags, Half, PageFormat, PageSize, Vtd};
+///
+/// let frame = PhysicalMemoryAddress::new(0x4000_0000);
+/// let leaf = Vtd::leaf_entry(frame, Flags::user_data());
+/// assert_eq!(Vtd::entry_physical_address(leaf), frame);
+/// let flags = Vtd::leaf_flags(leaf);
+/// assert!(flags.is_writable());
+/// assert!(!flags.is_user_accessible());
+/// assert_eq!(Vtd::block_entry(frame, Flags::user_data(), PageSize::TwoMebibytes), None);
+/// assert!(!Vtd::is_in_half(Half::High, 0xffff_0000_0000_0000));
+/// ```
 #[doc(alias = "VT-d")]
 #[doc(alias = "Intel IOMMU")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -368,6 +406,20 @@ impl PageFormat for Vtd {
 /// (bits 11:9), `LEVELS - 1 - L`, and a leaf says 0. Permissions (`IR`, `IW`) combine by AND
 /// down the walk, so a directory grants both. `FC` (bit 60, leaves only) keeps a device's DMA
 /// coherent whatever it asks for.
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::{AmdVi, Flags, PageFormat, PageSize};
+///
+/// let frame = PhysicalMemoryAddress::new(0x4000_0000);
+/// let entry = AmdVi::table_entry(frame, 0);
+/// assert_eq!((entry >> 9) & 0b111, 3);
+/// let leaf = AmdVi::leaf_entry(frame, Flags::user_data());
+/// assert!(AmdVi::leaf_flags(leaf).is_writable());
+/// assert_eq!(AmdVi::block_entry(frame, Flags::user_data(), PageSize::TwoMebibytes), None);
+/// ```
 #[doc(alias = "AMD-Vi")]
 #[doc(alias = "AMD IOMMU")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -444,6 +496,10 @@ impl PageFormat for AmdVi {
 
     /// A directory entry at walk level `level`, naming the AMD level of the table at `physical_address`
     /// (`LEVELS - 1 - level`), granting read and write so the leaf decides.
+    ///
+    /// # Panics
+    ///
+    /// Panics in a debug build when `level` is at or above [`PageFormat::LEVELS`] (4).
     fn table_entry(physical_address: PhysicalMemoryAddress, level: usize) -> u64 {
         let physical_address = physical_address.get();
         let next = (Self::LEVELS - 1 - level) as u64;
@@ -553,6 +609,25 @@ impl AmdVi {
     /// [`Error::PhysicalAddressOutOfRange`] when `root` has a bit outside
     /// [`PageFormat::PHYSICAL_ADDRESS_MASK`] (bits 51:12).
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use memory_address_kinds::PhysicalMemoryAddress;
+    /// use page_tables::{AmdVi, Error};
+    ///
+    /// fn main() -> Result<(), page_tables::Error> {
+    ///     let root = PhysicalMemoryAddress::new(0x1234_5000);
+    ///     let entry = AmdVi::device_table_entry(root, 7)?;
+    ///     assert_eq!(entry[0] & 0x000f_ffff_ffff_f000, root.get());
+    ///     assert_eq!(entry[1], 7);
+    ///     assert_eq!(
+    ///         AmdVi::device_table_entry(PhysicalMemoryAddress::new(0x1234_5001), 0),
+    ///         Err(Error::PhysicalAddressMisaligned),
+    ///     );
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
     /// Name: ratified 2026-11-20 (UTC).
     pub const fn device_table_entry(
         root: PhysicalMemoryAddress,
@@ -582,6 +657,24 @@ impl AmdVi {
     /// Returns [`Error::PhysicalAddressMisaligned`] when `empty_root` is not 4 KiB-aligned, and
     /// [`Error::PhysicalAddressOutOfRange`] when `empty_root` has a bit outside
     /// [`PageFormat::PHYSICAL_ADDRESS_MASK`] (bits 51:12).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use memory_address_kinds::PhysicalMemoryAddress;
+    /// use page_tables::{AmdVi, Error};
+    ///
+    /// fn main() -> Result<(), page_tables::Error> {
+    ///     let root = PhysicalMemoryAddress::new(0x1234_5000);
+    ///     let entry = AmdVi::blocked_device_table_entry(root)?;
+    ///     assert_eq!(entry[0] & 0x000f_ffff_ffff_f000, root.get());
+    ///     assert_eq!(
+    ///         AmdVi::blocked_device_table_entry(PhysicalMemoryAddress::new(0x1234_5001)),
+    ///         Err(Error::PhysicalAddressMisaligned),
+    ///     );
+    ///     Ok(())
+    /// }
+    /// ```
     ///
     /// Name: ratified 2026-11-20 (UTC).
     pub const fn blocked_device_table_entry(

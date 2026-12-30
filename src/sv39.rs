@@ -50,6 +50,19 @@ pub(crate) const PAGE_TABLE_ENTRY_FIELDS_DO_NOT_OVERLAP: () = {
 
 /// The RISC-V Sv39 three-level page-table format (the RISC-V privileged architecture, "Sv39: Page-Based
 /// 39-bit Virtual-Memory System").
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::{Flags, PageFormat, Sv39};
+///
+/// let frame = PhysicalMemoryAddress::new(0x4000_0000);
+/// let leaf = Sv39::leaf_entry(frame, Flags::user_code());
+/// assert_eq!(Sv39::entry_physical_address(leaf), frame);
+/// assert_eq!(Sv39::leaf_flags(leaf), Flags::user_code());
+/// assert_eq!(Sv39::LEVELS, 3);
+/// ```
 #[doc(alias = "RISC-V")]
 #[doc(alias = "riscv64")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -171,6 +184,21 @@ impl PageFormat for Sv39 {
 /// time (`board_th1520`).
 ///
 /// Name: ratified 2026-11-20 (UTC).
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::{Flags, PageFormat, Sv39Mae};
+///
+/// let frame = PhysicalMemoryAddress::new(0x4000_0000);
+/// let data = Sv39Mae::leaf_entry(frame, Flags::user_data());
+/// assert_eq!(Sv39Mae::memory_type_of(data), (1 << 62) | (1 << 61) | (1 << 60));
+/// assert_eq!(Sv39Mae::leaf_flags(data), Flags::user_data());
+/// let device = Sv39Mae::leaf_entry(frame, Flags::device());
+/// assert_eq!(Sv39Mae::memory_type_of(device), (1 << 63) | (1 << 60));
+/// assert_eq!(Sv39Mae::leaf_flags(device), Flags::device());
+/// ```
 #[doc(alias = "XTheadMae")]
 #[doc(alias = "T-Head memory attribute extension")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

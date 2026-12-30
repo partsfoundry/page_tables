@@ -101,6 +101,16 @@ pub(crate) const DESCRIPTOR_FIELDS_DO_NOT_OVERLAP: () = {
 #[doc(alias = "MAIR")]
 #[doc(alias = "mair")]
 #[doc(alias = "memory attribute indirection register")]
+///
+/// # Examples
+///
+/// ```
+/// use page_tables::aarch64::memory_attribute_indirection;
+///
+/// assert_eq!(memory_attribute_indirection::DEVICE, 0);
+/// assert_eq!(memory_attribute_indirection::NORMAL, 1);
+/// assert_eq!(memory_attribute_indirection::VALUE, 0xff << 8);
+/// ```
 pub mod memory_attribute_indirection {
     /// Slot 0: device memory, nGnRnE (no gathering, reordering, or early write ack): the strictest
     /// ordering, which memory-mapped input/output (MMIO) needs. Mapping the UART as normal memory would let the CPU cache and
@@ -115,6 +125,19 @@ pub mod memory_attribute_indirection {
 }
 
 /// The aarch64 stage 1 four-level descriptor format with a 4 KiB granule.
+///
+/// # Examples
+///
+/// ```
+/// use memory_address_kinds::PhysicalMemoryAddress;
+/// use page_tables::{Aarch64, Flags, PageFormat};
+///
+/// let frame = PhysicalMemoryAddress::new(0x4000_0000);
+/// let leaf = Aarch64::leaf_entry(frame, Flags::user_code());
+/// assert!(Aarch64::is_present(leaf));
+/// assert_eq!(Aarch64::entry_physical_address(leaf), frame);
+/// assert_eq!(Aarch64::leaf_flags(leaf), Flags::user_code());
+/// ```
 #[doc(alias = "AArch64")]
 #[doc(alias = "arm64")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

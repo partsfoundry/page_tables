@@ -16,7 +16,7 @@ Region: 1 src/x86_64.rs AmdVi sha256:61e4d245e8a5be71d962f764757d68b30b06528d695
 diff --git a/src/x86_64.rs b/src/x86_64.rs
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -560,15 +560,12 @@
+@@ -635,15 +635,12 @@
      ) -> Result<[u64; 4], Error> {
          let root = root.get();
          if root & (crate::PAGE_SIZE - 1) != 0 {

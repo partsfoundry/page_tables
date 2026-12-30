@@ -36,6 +36,7 @@ impl<V: VirtualAddressKind> TranslationLookasideBufferFlush<V> {
     /// caller supplies the architecture's invalidate (aarch64 `tlbi vaae1is`, RISC-V `sfence.vma`, x86 `invlpg`).
     /// For a device's domain (`V` is `VirtualDeviceAddress`) the caller invalidates the IOMMU's own
     /// TLB, by the IOMMU's command: those instructions are for the CPU's.
+    #[doc = include_str!("translation_lookaside_buffer_flush/flush.md")]
     pub fn flush(self, invalidate: impl FnOnce(V)) {
         let virtual_address = self.virtual_address;
         core::mem::forget(self); // discharged: do not run the Drop below
@@ -49,11 +50,13 @@ impl<V: VirtualAddressKind> TranslationLookasideBufferFlush<V> {
     /// not installed anywhere yet, so the hardware has never walked them. If you are wrong, the
     /// failure is a stale translation, and the page tables will look perfectly correct while you
     /// debug it.
+    #[doc = include_str!("translation_lookaside_buffer_flush/assume_no_stale_entry.md")]
     pub unsafe fn assume_no_stale_entry(self) {
         core::mem::forget(self);
     }
 
     /// The virtual address this obligation covers.
+    #[doc = include_str!("translation_lookaside_buffer_flush/address.md")]
     pub fn address(&self) -> V {
         self.virtual_address
     }

@@ -19,7 +19,7 @@ Run on 2026-10-04 (UTC), patagonia: red as predicted, green again after the reve
 diff --git a/src/mapper.rs b/src/mapper.rs
 --- a/src/mapper.rs
 +++ b/src/mapper.rs
-@@ -433,26 +433,25 @@
+@@ -452,25 +452,24 @@
              if last_page.get() & !F::PHYSICAL_ADDRESS_MASK != 0 {
                  return Err(Error::PhysicalAddressOutOfRange);
              }
@@ -49,6 +49,5 @@ diff --git a/src/mapper.rs b/src/mapper.rs
 +        failed.map_or(Ok(()), Err)
      }
  
-     /// Map `count` consecutive pages. A run whose virtual end passes `u64::MAX` (or whose byte
-     /// length overflows) is refused whole with [`Error::BadRegion`], one whose physical end
-     /// passes `u64::MAX` with [`Error::PhysicalRegionOverflow`], and one whose last page lies
+     /// Map `count` consecutive pages. A run that fails partway leaves what was mapped before the
+     /// error mapped.

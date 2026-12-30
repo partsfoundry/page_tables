@@ -29,6 +29,7 @@
 //!
 //! Name: ratified 2026-11-14 (UTC).
 
+#![doc = include_str!("crate_example.md")]
 #![cfg_attr(not(test), no_std)]
 
 use core::marker::PhantomData;
