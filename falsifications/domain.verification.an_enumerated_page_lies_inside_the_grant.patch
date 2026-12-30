@@ -2,7 +2,7 @@ Falsifies `page_tables::domain::an_enumerated_page_lies_inside_the_grant`.
 
 The defect: a grant with an unaligned base is accepted instead of refused. `grant_pages`'s own
 doc argues this refusal at length and the argument is easy to read as belt-and-braces, since
-`Mapper::map` would refuse the first page with `Misaligned` anyway. Losing it is an over-map:
+`Mapper::map` would refuse the first page with `PhysicalAddressMisaligned` anyway. Losing it is an over-map:
 the domain enumerates `base`, `base + 4096`, and so on, none of them page-aligned, and what the
 IOMMU actually maps is the page each of those addresses falls inside, which starts BELOW `base`.
 Bytes the device was never granted become device-reachable, which is the one direction this
@@ -16,18 +16,20 @@ needs the alignment assertion rather than containment alone.
 The other guard in `grant_pages`, the wrap check, is broken by the `a_grant_the_domain_cannot_
 express_is_refused` record instead, so the two patches are not copies.
 
-Region: 1 src/domain.rs grant_pages sha256:782738e3887203ffb44051c367cc7e17816b91f42a1f52649cfb8d5e3330a492
+Region: 1 src/domain.rs grant_pages sha256:90d0d0e3c091c8a7ef9386a0ba95322b429f85cb2ee1090f8fccd5a0c6c5ce4b
 
 diff --git a/src/domain.rs b/src/domain.rs
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -77,9 +77,6 @@
- /// [`Error::BadRegion`] (such a region has no end). A trailing partial page is not refused and
- /// not mapped: the device reaches less than it was granted, never more.
+@@ -75,11 +75,8 @@
+ /// Refuses an unaligned `base` with [`Error::PhysicalAddressMisaligned`] (rounding down would map
+ /// bytes below the grant, rounding up would shift it) and a `base + size` that wraps `u64` with
+ /// [`Error::PhysicalRegionOverflow`] (such a region has no end). A trailing partial page is not
+ /// refused and not mapped: the device reaches less than it was granted, never more.
  pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
 -    if !r.base.is_multiple_of(PAGE_SIZE) {
--        return Err(Error::Misaligned);
+-        return Err(Error::PhysicalAddressMisaligned);
 -    }
      if r.base.checked_add(r.size).is_none() {
-         return Err(Error::BadRegion);
+         return Err(Error::PhysicalRegionOverflow);
      }

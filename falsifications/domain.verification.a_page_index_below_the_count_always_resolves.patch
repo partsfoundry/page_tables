@@ -15,14 +15,14 @@ depends on has a proof of its own, and this is what that buys.
 `every_whole_page_of_the_grant_is_enumerated` is falsified by an off-by-one in `grant_page`'s
 partial-page test instead, which is the same disagreement reached from the other side.
 
-Region: 1 src/domain.rs grant_pages sha256:c4b67a01b0def6a2f929ed1b65d05edbb1a06bcea9323ddad97af5985d2baa1f
+Region: 1 src/domain.rs grant_pages sha256:98748a0208d5ddd28892f1b091ca25a94b3c0492965ed6792d3a57f4c1f3dcb3
 
 diff --git a/src/domain.rs b/src/domain.rs
 --- a/src/domain.rs
 +++ b/src/domain.rs
 @@ -83,7 +83,7 @@
      if r.base.checked_add(r.size).is_none() {
-         return Err(Error::BadRegion);
+         return Err(Error::PhysicalRegionOverflow);
      }
 -    Ok(r.size / PAGE_SIZE)
 +    Ok(r.size.div_ceil(PAGE_SIZE))

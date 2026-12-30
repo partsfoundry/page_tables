@@ -55,10 +55,10 @@ VT-d has second-level superpages (bit 7), but whether a unit walks them is `CAP_
 answer, which the driver that owns the domain does not read. So `Vtd` writes pages only, and bit 7
 stays outside the permitted set. A domain is a few granted pages, so blocks win nothing yet.
 
-`SPLIT_SHIFT` is not a VT-d concept, since I/O virtual addresses have no halves. It stays at
-`Ia32e`'s 47, so `is_in_half` admits every physical address on a machine with less than 128 TiB of
-random access memory (RAM). The address mask is the CPU's bits 51:12, not the `CAP_REG.MGAW` width
-the hardware reports.
+`SPLIT_SHIFT` is not a VT-d concept, since I/O virtual addresses have no halves: 48 is a ceiling
+with no high half, so `is_in_half` admits only the low half and every address below 256 TiB is in
+it, which is the whole range four 9-bit levels translate. The address mask is the CPU's bits 51:12,
+not the `CAP_REG.MGAW` width the hardware reports.
 
 ## AMD-Vi
 

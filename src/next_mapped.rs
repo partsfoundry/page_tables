@@ -44,7 +44,11 @@ pub enum NextMapped<V = VirtualCpuAddress> {
 /// budget could stop before the first entry it reads moves the address on.
 ///
 /// `cursor` must be page-aligned, in the low half, and at or below
-/// [`PageFormat::LOW_HALF_MAPPING_END`]; the end itself answers [`NextMapped::End`].
+/// [`PageFormat::LOW_HALF_MAPPING_END`]; the end itself answers [`NextMapped::End`]. Refuses a
+/// cursor in the other half with [`Error::WrongHalf`], one in neither half with
+/// [`Error::NotCanonical`], one inside the low half but above
+/// [`PageFormat::LOW_HALF_MAPPING_END`] with [`Error::ReservedPage`], and a misaligned one with
+/// [`Error::VirtualAddressMisaligned`].
 pub(crate) fn next_mapped_in<F: PageFormat>(
     root: PhysicalMemoryAddress,
     cursor: u64,
@@ -55,11 +59,18 @@ pub(crate) fn next_mapped_in<F: PageFormat>(
     if cursor == F::LOW_HALF_MAPPING_END {
         return Ok(NextMapped::End);
     }
-    if !F::is_in_half(Half::Low, cursor) || cursor > F::LOW_HALF_MAPPING_END {
-        return Err(Error::WrongHalf);
+    if !F::is_in_half(Half::Low, cursor) {
+        return Err(if F::is_in_half(Half::High, cursor) {
+            Error::WrongHalf
+        } else {
+            Error::NotCanonical
+        });
+    }
+    if cursor > F::LOW_HALF_MAPPING_END {
+        return Err(Error::ReservedPage);
     }
     if !cursor.is_multiple_of(PAGE_SIZE) {
-        return Err(Error::Misaligned);
+        return Err(Error::VirtualAddressMisaligned);
     }
     const {
         assert!(F::LEVELS <= MAXIMUM_LEVELS);
@@ -118,7 +129,7 @@ where
     /// Name: provisional, minted 2026-12-10 (UTC).
     pub fn next_mapped(&self, cursor: V, budget: usize) -> Result<NextMapped<V>, Error> {
         if self.half() != Half::Low {
-            return Err(Error::WrongHalf);
+            return Err(Error::MapperHalfNotLow);
         }
         let found = next_mapped_in::<F>(self.root(), cursor.get(), budget, |table, index| {
             // SAFETY: `table` is the root or an address a present table entry named on the way
@@ -467,8 +478,8 @@ mod tests {
     }
 
     /// **The cursor's edges**: 0 is the first place to look, the end of the half answers `End`,
-    /// and a misaligned cursor, one past the end, one in the kernel's half and a high-half mapper
-    /// are each refused.
+    /// and a misaligned cursor, one past the end, one in the kernel's half, one canonical to
+    /// neither half and a high-half mapper are each refused with their own cause.
     #[test]
     fn the_cursor_edges_are_answered_or_refused() {
         let tables = Tables::new();
@@ -482,7 +493,7 @@ mod tests {
         assert_eq!(a.next_mapped(virtual_cpu(a_end), 512), Ok(NextMapped::End));
         assert_eq!(
             a.next_mapped(virtual_cpu(a_end + PAGE_SIZE), 512),
-            Err(Error::WrongHalf)
+            Err(Error::NotCanonical)
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(end - PAGE_SIZE), 512),
@@ -490,17 +501,17 @@ mod tests {
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(0x1001), 512),
-            Err(Error::Misaligned)
+            Err(Error::VirtualAddressMisaligned)
         );
         // x86_64's end is one page short of the half, so an address in that last page is inside
-        // the half yet past the end: it is refused as out of the half before its alignment counts.
+        // the half yet past the end: it is refused as a reserved page before its alignment counts.
         assert_eq!(
             m.next_mapped(virtual_cpu(end + 1), 512),
-            Err(Error::WrongHalf)
+            Err(Error::ReservedPage)
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(end + PAGE_SIZE), 512),
-            Err(Error::WrongHalf)
+            Err(Error::NotCanonical)
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(0xffff_8000_0000_0000), 512),
@@ -512,7 +523,31 @@ mod tests {
         // SAFETY: as in `Tables::mapper`.
         let high: Mapper<_, _, Ia32e> =
             unsafe { Mapper::new(root, Half::High, || None, to_pointer) };
-        assert_eq!(high.next_mapped(virtual_cpu(0), 512), Err(Error::WrongHalf));
+        assert_eq!(
+            high.next_mapped(virtual_cpu(0), 512),
+            Err(Error::MapperHalfNotLow)
+        );
+
+        // The IOMMU formats have no high half: the ceiling answers `End` and the next page
+        // answers `NotCanonical`.
+        let vtd = tables.mapper::<Vtd>();
+        assert_eq!(
+            vtd.next_mapped(virtual_cpu(1 << 48), 512),
+            Ok(NextMapped::End)
+        );
+        assert_eq!(
+            vtd.next_mapped(virtual_cpu((1 << 48) + PAGE_SIZE), 512),
+            Err(Error::NotCanonical)
+        );
+        let amd_vi = tables.mapper::<AmdVi>();
+        assert_eq!(
+            amd_vi.next_mapped(virtual_cpu(1 << 48), 512),
+            Ok(NextMapped::End)
+        );
+        assert_eq!(
+            amd_vi.next_mapped(virtual_cpu((1 << 48) + PAGE_SIZE), 512),
+            Err(Error::NotCanonical)
+        );
     }
 
     /// **A block is a page at the cursor**: a cursor inside a 2 MiB block names the page it falls

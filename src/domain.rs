@@ -72,16 +72,16 @@ impl DirectMemoryAccessRegion {
 /// can express.** The decision half of [`build_identity_domain`], loopless so Kani can quantify it
 /// over every region.
 ///
-/// Refuses an unaligned `base` with [`Error::Misaligned`] (rounding down would map bytes below
-/// the grant, rounding up would shift it) and a `base + size` that wraps `u64` with
-/// [`Error::BadRegion`] (such a region has no end). A trailing partial page is not refused and
-/// not mapped: the device reaches less than it was granted, never more.
+/// Refuses an unaligned `base` with [`Error::PhysicalAddressMisaligned`] (rounding down would map
+/// bytes below the grant, rounding up would shift it) and a `base + size` that wraps `u64` with
+/// [`Error::PhysicalRegionOverflow`] (such a region has no end). A trailing partial page is not
+/// refused and not mapped: the device reaches less than it was granted, never more.
 pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
     if !r.base.is_multiple_of(PAGE_SIZE) {
-        return Err(Error::Misaligned);
+        return Err(Error::PhysicalAddressMisaligned);
     }
     if r.base.checked_add(r.size).is_none() {
-        return Err(Error::BadRegion);
+        return Err(Error::PhysicalRegionOverflow);
     }
     Ok(r.size / PAGE_SIZE)
 }
@@ -671,6 +671,29 @@ mod tests {
             m.translate(VirtualDeviceAddress::new(c.get())),
             None,
             "an ungranted frame translated: the domain leaks",
+        );
+    }
+
+    /// **`grant_pages` names which part of a region cannot be expressed**: an unaligned base is
+    /// [`Error::PhysicalAddressMisaligned`], and a page-aligned region whose `base + size` wraps
+    /// `u64` is [`Error::PhysicalRegionOverflow`].
+    #[test]
+    fn grant_pages_names_the_unexpressible_part_of_a_region() {
+        assert_eq!(
+            grant_pages(DirectMemoryAccessRegion::new(
+                physical(0x2000_0001),
+                PAGE_SIZE,
+                true
+            )),
+            Err(Error::PhysicalAddressMisaligned)
+        );
+        assert_eq!(
+            grant_pages(DirectMemoryAccessRegion::new(
+                physical(u64::MAX - PAGE_SIZE + 1),
+                PAGE_SIZE,
+                true
+            )),
+            Err(Error::PhysicalRegionOverflow)
         );
     }
 }

@@ -13,8 +13,8 @@ use std::cell::{Cell, RefCell};
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::{
-    Aarch64, Error, Flags, Half, Ia32e, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable, Sv39,
-    Sv39Mae, TranslationLookasideBufferFlush, Vtd,
+    Aarch64, AmdVi, Error, Flags, Half, Ia32e, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable,
+    Sv39, Sv39Mae, TranslationLookasideBufferFlush, Vtd,
 };
 
 const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
@@ -337,7 +337,7 @@ fn a_block_over_a_table_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(Error::AlreadyMapped)
+        Err(Error::TableInBlockSlot)
     );
 }
 
@@ -359,7 +359,7 @@ fn a_misaligned_block_is_refused() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(Error::Misaligned)
+        Err(Error::VirtualAddressMisaligned)
     );
     assert_eq!(
         m.map_block(
@@ -368,7 +368,7 @@ fn a_misaligned_block_is_refused() {
             PageSize::OneGibibyte,
             Flags::user_data()
         ),
-        Err(Error::Misaligned)
+        Err(Error::PhysicalAddressMisaligned)
     );
     assert_eq!(pool.used(), 1, "a refused block allocated a table");
 }
@@ -570,8 +570,63 @@ fn a_span_that_is_not_whole_pages_is_refused() {
             Flags::kernel_data(),
             PageSize::TwoMebibytes
         ),
-        Err(Error::Misaligned)
+        Err(Error::SpanLengthMisaligned)
     );
+}
+
+/// **The IOMMU formats have no high half**: `SPLIT_SHIFT` is 48 and `LOW_HALF_MAPPING_END` is
+/// `1 << 48`, `is_in_half` admits only addresses below that ceiling in the low half, and a high
+/// mapper refuses a low address with `WrongHalf` and the ceiling itself with `NotCanonical`.
+fn iommu_formats_have_no_high_half<F: PageFormat>() {
+    assert_eq!(F::SPLIT_SHIFT, 48);
+    assert_eq!(F::LOW_HALF_MAPPING_END, 1 << 48);
+    assert!(F::is_in_half(Half::Low, (1 << 48) - PAGE_SIZE));
+    assert!(!F::is_in_half(Half::Low, 1 << 48));
+    assert!(!F::is_in_half(Half::High, 0));
+    assert!(!F::is_in_half(Half::High, 1 << 48));
+
+    let pool = Pool::new(8);
+    let mut low = pool.mapper::<F>(Half::Low);
+    low.map(
+        virtual_cpu(1 << 47),
+        physical(PHYSICAL_ADDRESS),
+        Flags::user_data(),
+    )
+    .unwrap();
+    assert!(low.translate(virtual_cpu(1 << 47)).is_some());
+    assert_eq!(
+        low.map(
+            virtual_cpu(1 << 48),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
+        Err(Error::NotCanonical)
+    );
+
+    let pool = Pool::new(8);
+    let mut high = pool.mapper::<F>(Half::High);
+    assert_eq!(
+        high.map(
+            virtual_cpu(VIRTUAL_ADDRESS),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
+        Err(Error::WrongHalf)
+    );
+    assert_eq!(
+        high.map(
+            virtual_cpu(1 << 48),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
+        Err(Error::NotCanonical)
+    );
+}
+
+#[test]
+fn iommu_formats_have_no_high_half_on_vtd_and_amd_vi() {
+    iommu_formats_have_no_high_half::<Vtd>();
+    iommu_formats_have_no_high_half::<AmdVi>();
 }
 
 /// **`Ia32e` never maps the top page of the user half, as a page or inside a block**, and the

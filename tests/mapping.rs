@@ -365,12 +365,29 @@ fn misaligned_virtual_addresses_are_rejected() {
 
     assert_eq!(
         m.map(virtual_cpu(0x1001), physical(0x1000), Flags::kernel_data()),
-        Err(Error::Misaligned)
+        Err(Error::VirtualAddressMisaligned)
     );
     assert_eq!(
         m.map(virtual_cpu(0x1000), physical(0x1001), Flags::kernel_data()),
-        Err(Error::Misaligned)
+        Err(Error::PhysicalAddressMisaligned)
     );
+}
+
+/// **A non-canonical virtual address belongs to neither half**: `map`, `unmap` and `walk` refuse
+/// it as such before reading a table, and `walk` reports no steps.
+#[test]
+fn a_non_canonical_virtual_address_is_refused_as_such() {
+    let pool = Pool::new(16);
+    let mut m = pool.mapper(Half::Low);
+    let junk = virtual_cpu(0x0001_0000_0000_0000);
+    assert_eq!(
+        m.map(junk, physical(0x1000), Flags::kernel_data()),
+        Err(Error::NotCanonical)
+    );
+    assert_eq!(m.unmap(junk).map(|_| ()), Err(Error::NotCanonical));
+    let walk = m.walk(junk, |_| true);
+    assert_eq!(walk.end(), WalkEnd::NotCanonical);
+    assert!(walk.steps().is_empty());
 }
 
 /// Silently overwriting is how you lose a page and never find out: the old physical
@@ -848,8 +865,9 @@ fn a_walk_never_reads_a_table_the_caller_refuses() {
 }
 
 /// **A run that has no end is refused before it maps anything**: a count whose byte length
-/// overflows, and one whose end passes `u64::MAX` in either address space, answer
-/// [`Error::BadRegion`] and leave the tables empty (no table frame is taken).
+/// overflows and a virtual end that passes `u64::MAX` answer [`Error::BadRegion`], a physical end
+/// that passes `u64::MAX` answers [`Error::PhysicalRegionOverflow`], and the tables stay empty
+/// (no table frame is taken).
 #[test]
 fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
     let pool = Pool::new(16);
@@ -871,7 +889,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
             2,
             f
         ),
-        Err(Error::BadRegion)
+        Err(Error::PhysicalRegionOverflow)
     );
     let top = u64::MAX - PAGE_SIZE + 1;
     assert_eq!(
@@ -882,7 +900,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
             f,
             page_tables::PageSize::FourKibibytes
         ),
-        Err(Error::BadRegion)
+        Err(Error::PhysicalRegionOverflow)
     );
     assert_eq!(
         m.map_span(
@@ -899,7 +917,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
 }
 
 /// **A frame the allocator returns without 4 KiB alignment is refused before it is written
-/// through**, with [`Error::Misaligned`], and nothing is mapped.
+/// through**, with [`Error::FrameMisaligned`], and nothing is mapped.
 #[test]
 fn a_misaligned_frame_from_the_allocator_is_refused() {
     let pool = Pool::new(16);
@@ -912,7 +930,7 @@ fn a_misaligned_frame_from_the_allocator_is_refused() {
             physical(0x4000_0000),
             Flags::user_data()
         ),
-        Err(Error::Misaligned)
+        Err(Error::FrameMisaligned)
     );
     assert!(m.translate(virtual_cpu(0x40_0000)).is_none());
 }
@@ -935,6 +953,7 @@ fn the_public_types_share_the_common_traits() {
     marker::<Vtd>();
     marker::<AmdVi>();
 
+    value::<Error>();
     value::<Flags>();
     value::<Half>();
     value::<PageSize>();
@@ -984,18 +1003,26 @@ fn the_public_types_share_the_common_traits() {
 
 /// `Error` is a `core::error::Error` with a message for every variant.
 #[test]
-fn a_map_error_displays_and_is_an_error() {
+fn an_error_displays_and_is_an_error() {
     fn takes_error(_: &dyn core::error::Error) {}
     for e in [
         Error::OutOfPageFrames,
-        Error::Misaligned,
+        Error::VirtualAddressMisaligned,
+        Error::PhysicalAddressMisaligned,
+        Error::SpanLengthMisaligned,
+        Error::FrameMisaligned,
         Error::AlreadyMapped,
+        Error::TableInBlockSlot,
         Error::WrongHalf,
+        Error::NotCanonical,
+        Error::ReservedPage,
         Error::NotMapped,
         Error::InsideBlock,
         Error::UnsupportedSize,
         Error::BadRegion,
+        Error::PhysicalRegionOverflow,
         Error::WritableAndExecutable,
+        Error::MapperHalfNotLow,
     ] {
         takes_error(&e);
         assert!(!e.to_string().is_empty());

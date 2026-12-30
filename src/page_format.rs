@@ -90,8 +90,8 @@ pub trait PageFormat: private::Sealed {
 
     /// The bit position that splits the low (user) half from the high (kernel) half. aarch64: 48
     /// (bits 63:48 select the half). Sv39: 38 (bits 63:38, the sign-extended top virtual-address bit and above). `Ia32e`: 47 (bit 47 sign-extended
-    /// through bit 63). `Vtd` and `AmdVi`: 47 as a ceiling and not a split, since I/O virtual
-    /// addresses have no halves: every address below 128 TiB counts as the low half.
+    /// through bit 63). `Vtd` and `AmdVi`: 48 as a ceiling with no high half; every address below
+    /// 256 TiB is the low half.
     const SPLIT_SHIFT: u32;
 
     /// **The first low-half address no mapping may reach**: a leaf in the low half must end at or
@@ -162,7 +162,8 @@ pub trait PageFormat: private::Sealed {
 
     /// Does `virtual_address` lie in `half` for this format? The top bits (above [`SPLIT_SHIFT`](Self::SPLIT_SHIFT))
     /// must be all-zero for the low half or all-one for the high half; anything between is
-    /// non-canonical and faults. It reads the bits of a virtual address of either kind.
+    /// non-canonical and faults. It reads the bits of a virtual address of either kind. `Vtd` and
+    /// `AmdVi` override this to admit only the low half.
     fn is_in_half(half: Half, virtual_address: u64) -> bool {
         let top = virtual_address >> Self::SPLIT_SHIFT;
         match half {
@@ -172,11 +173,32 @@ pub trait PageFormat: private::Sealed {
     }
 
     /// The base virtual address of `half` (0 for the low half; the sign-extended high base for the
-    /// high half). Exists to make a reader's mental model explicit; the walk does not use it.
+    /// high half). Exists to make a reader's mental model explicit; the walk does not use it. The
+    /// value for `Half::High` contains no address for `Vtd` and `AmdVi`, whose `is_in_half` admits
+    /// only the low half.
     fn half_base(half: Half) -> u64 {
         match half {
             Half::Low => 0,
             Half::High => (u64::MAX >> Self::SPLIT_SHIFT) << Self::SPLIT_SHIFT,
         }
+    }
+}
+
+/// **Which half an address belongs to, or that it belongs to neither**: answers
+/// [`Error::WrongHalf`] when `virtual_address` is in the other half and [`Error::NotCanonical`]
+/// when it is canonical to neither half.
+pub(crate) fn check_half<F: PageFormat>(half: Half, virtual_address: u64) -> Result<(), Error> {
+    if F::is_in_half(half, virtual_address) {
+        Ok(())
+    } else if F::is_in_half(
+        match half {
+            Half::Low => Half::High,
+            Half::High => Half::Low,
+        },
+        virtual_address,
+    ) {
+        Err(Error::WrongHalf)
+    } else {
+        Err(Error::NotCanonical)
     }
 }

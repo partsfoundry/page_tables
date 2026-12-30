@@ -24,8 +24,8 @@
 //! (`SW_DEVICE`) is software bookkeeping in a bit the hardware ignores; a machine with Svpbmt
 //! would want bits 62:61, and no format here sets them. `Sv39Mae` sets bit 60, which OpenBSD names
 //! `SH` and T-Head's `XTheadMae` specification names `T`, trustable; neither says what clearing it
-//! would do. `Vtd` and `AmdVi` set `SPLIT_SHIFT` to 47 as a ceiling, so a domain over a frame
-//! above 128 TiB gets `WrongHalf`, an error about a concept I/O virtual addresses do not have.
+//! would do. `Vtd` and `AmdVi` set `SPLIT_SHIFT` to 48 as a ceiling with no high half, so a
+//! domain over an address at or above 256 TiB gets `NotCanonical`.
 //!
 //! Name: ratified 2026-11-14 (UTC).
 

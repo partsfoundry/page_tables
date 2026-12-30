@@ -13,7 +13,7 @@ use memory_address_kinds::PhysicalMemoryAddress;
 
 use crate::{
     ACCESS_DEVICE, ACCESS_GLOBAL, ACCESS_KERNEL_EXEC, ACCESS_USER, ACCESS_USER_EXEC, ACCESS_WRITE,
-    ACCESS_WRITE_COMBINE, Flags, PageFormat, PageSize,
+    ACCESS_WRITE_COMBINE, Flags, Half, PageFormat, PageSize,
 };
 
 /// **Page attribute table**: what the eight PAT entries mean, as `arch::x86_64::initialize` programs `IA32_PAT` on every core.
@@ -288,13 +288,15 @@ impl PageFormat for Vtd {
     const LEVELS: usize = 4;
 
     /// Not a real VT-d concept (IOVAs are not split into a low and a high half the way CPU virtual
-    /// addresses are); kept at the same value `Ia32e` uses so
-    /// [`is_in_half`](PageFormat::is_in_half) admits exactly the addresses this driver ever asks it
-    /// about, every physical address the frame allocator hands out on a machine with less than 128
-    /// TiB of RAM.
-    const SPLIT_SHIFT: u32 = 47;
+    /// addresses are): 48 is a ceiling with no high half, so every address below 256 TiB is the low
+    /// half, which is the whole range four 9-bit levels translate.
+    const SPLIT_SHIFT: u32 = 48;
     /// The whole range: no CPU returns to an I/O virtual address.
     const LOW_HALF_MAPPING_END: u64 = 1 << Self::SPLIT_SHIFT;
+
+    fn is_in_half(half: Half, virtual_address: u64) -> bool {
+        half == Half::Low && virtual_address >> Self::SPLIT_SHIFT == 0
+    }
 
     fn is_present(entry: u64) -> bool {
         entry & (VTD_R | VTD_W) != 0
@@ -420,10 +422,14 @@ const AMD_VI_DIRECTORY_PERMITTED_BITS: u64 = 0x600f_ffff_ffff_fe01;
 impl PageFormat for AmdVi {
     const LEVELS: usize = 4;
 
-    /// Not an AMD-Vi concept either; kept equal to [`Vtd`]'s for the same reason [`Vtd`] gives.
-    const SPLIT_SHIFT: u32 = 47;
+    /// Not an AMD-Vi concept either: 48 is a ceiling with no high half, as [`Vtd`]'s.
+    const SPLIT_SHIFT: u32 = 48;
     /// The whole range, as [`Vtd`]'s.
     const LOW_HALF_MAPPING_END: u64 = 1 << Self::SPLIT_SHIFT;
+
+    fn is_in_half(half: Half, virtual_address: u64) -> bool {
+        half == Half::Low && virtual_address >> Self::SPLIT_SHIFT == 0
+    }
 
     fn is_present(entry: u64) -> bool {
         entry & AMD_VI_PRESENT != 0
