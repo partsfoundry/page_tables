@@ -16,6 +16,7 @@ use super::*;
 ///
 /// Name: provisional, minted 2026-12-10 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum NextMapped<V = VirtualCpuAddress> {
     /// The first mapped page at or above the address: its page-aligned virtual address and the
     /// flags of the leaf that maps it. A page inside a block names the block's flags.
@@ -49,16 +50,16 @@ pub(crate) fn next_mapped_in<F: PageFormat>(
     cursor: u64,
     budget: usize,
     mut read: impl FnMut(PhysicalMemoryAddress, usize) -> u64,
-) -> Result<NextMapped<u64>, MapError> {
+) -> Result<NextMapped<u64>, Error> {
     // The end can lie one past the half itself (aarch64's is 2^48), so it is answered first.
     if cursor == F::LOW_HALF_MAPPING_END {
         return Ok(NextMapped::End);
     }
     if !F::is_in_half(Half::Low, cursor) || cursor > F::LOW_HALF_MAPPING_END {
-        return Err(MapError::WrongHalf);
+        return Err(Error::WrongHalf);
     }
     if !cursor.is_multiple_of(PAGE_SIZE) {
-        return Err(MapError::Misaligned);
+        return Err(Error::Misaligned);
     }
     const {
         assert!(F::LEVELS <= MAXIMUM_LEVELS);
@@ -115,9 +116,9 @@ where
     #[doc = include_str!("next_mapped/next_mapped.md")]
     ///
     /// Name: provisional, minted 2026-12-10 (UTC).
-    pub fn next_mapped(&self, cursor: V, budget: usize) -> Result<NextMapped<V>, MapError> {
+    pub fn next_mapped(&self, cursor: V, budget: usize) -> Result<NextMapped<V>, Error> {
         if self.half() != Half::Low {
-            return Err(MapError::WrongHalf);
+            return Err(Error::WrongHalf);
         }
         let found = next_mapped_in::<F>(self.root(), cursor.get(), budget, |table, index| {
             // SAFETY: `table` is the root or an address a present table entry named on the way
@@ -481,7 +482,7 @@ mod tests {
         assert_eq!(a.next_mapped(virtual_cpu(a_end), 512), Ok(NextMapped::End));
         assert_eq!(
             a.next_mapped(virtual_cpu(a_end + PAGE_SIZE), 512),
-            Err(MapError::WrongHalf)
+            Err(Error::WrongHalf)
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(end - PAGE_SIZE), 512),
@@ -489,21 +490,21 @@ mod tests {
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(0x1001), 512),
-            Err(MapError::Misaligned)
+            Err(Error::Misaligned)
         );
         // x86_64's end is one page short of the half, so an address in that last page is inside
         // the half yet past the end: it is refused as out of the half before its alignment counts.
         assert_eq!(
             m.next_mapped(virtual_cpu(end + 1), 512),
-            Err(MapError::WrongHalf)
+            Err(Error::WrongHalf)
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(end + PAGE_SIZE), 512),
-            Err(MapError::WrongHalf)
+            Err(Error::WrongHalf)
         );
         assert_eq!(
             m.next_mapped(virtual_cpu(0xffff_8000_0000_0000), 512),
-            Err(MapError::WrongHalf)
+            Err(Error::WrongHalf)
         );
         let root = tables.fresh();
         let to_pointer = (|a: PhysicalMemoryAddress| a.get() as *mut PageTable)
@@ -511,10 +512,7 @@ mod tests {
         // SAFETY: as in `Tables::mapper`.
         let high: Mapper<_, _, Ia32e> =
             unsafe { Mapper::new(root, Half::High, || None, to_pointer) };
-        assert_eq!(
-            high.next_mapped(virtual_cpu(0), 512),
-            Err(MapError::WrongHalf)
-        );
+        assert_eq!(high.next_mapped(virtual_cpu(0), 512), Err(Error::WrongHalf));
     }
 
     /// **A block is a page at the cursor**: a cursor inside a 2 MiB block names the page it falls

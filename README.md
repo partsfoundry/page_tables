@@ -44,7 +44,7 @@ and its address field holds a physical page number (PPN).
   combination, and `Flags::makes_writable_executable_pair` reports two mappings whose combination
   would make a frame writable through one and executable through the other. A format translates
   `Flags` to and from its own descriptor bits.
-- `MapError` says why the mapper refused a mapping. `TranslationLookasideBufferFlush` is the proof
+- `Error` says why the mapper refused a mapping. `TranslationLookasideBufferFlush` is the proof
   that a table changed, because the translation lookaside buffer (TLB) may still hold the old
   translation. `unmap` and `unlink_table` return one, and the caller discharges it
   with `.flush(invalidate)` or with the `unsafe` `assume_no_stale_entry`.
@@ -253,14 +253,14 @@ git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_span_maps_
 - An emptied intermediate table stays linked. The mapper does not own frames and cannot free one,
   so `Mapper::next_mapped` reads the empty slots and can report a gap where a pruned tree would
   read nothing.
-- This crate never returns `MapError::WritableAndExecutable`; a caller that tracks aliases may,
+- This crate never returns `Error::WritableAndExecutable`; a caller that tracks aliases may,
   when a mapping would make a frame writable through one mapping and executable through another.
-  `MapError::BadRegion` comes from the domain builder
+  `Error::BadRegion` comes from the domain builder
   and from a range or span whose end wraps.
 - The IOMMU formats' `SPLIT_SHIFT = 47` is a ceiling, not a split. A frame above 128 TiB answers
   `WrongHalf`, an error about a concept an I/O virtual address does not have.
 - `Ia32e` refuses to map the top page of the low half (`0x0000_7fff_ffff_f000`) with
-  `MapError::ReservedPage`; the other formats map the whole low half.
+  `Error::ReservedPage`; the other formats map the whole low half.
 - `PageTable::entries()` returns the raw entry words for reading only: the field is private and
   there is no mutable accessor. `Flags` implements `Hash` and does not implement `Ord`.
 - Sv39 `SW_DEVICE` is software bookkeeping in a bit the hardware ignores. Svpbmt bits 62:61 are

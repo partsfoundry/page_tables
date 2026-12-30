@@ -38,10 +38,10 @@ diff --git a/src/mapper.rs b/src/mapper.rs
 +                    if let Some(e) = first {
 +                        unsafe { *e = 0 };
 +                    }
-+                    return Err(MapError::OutOfPageFrames);
++                    return Err(Error::OutOfPageFrames);
 +                };
                  *entry = F::table_entry(new, level);
 +                first.get_or_insert(entry as *mut u64);
              } else if F::is_block(*entry) {
-                 return Err(MapError::AlreadyMapped);
+                 return Err(Error::AlreadyMapped);
              }

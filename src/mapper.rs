@@ -6,8 +6,11 @@ use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use super::*;
 
 /// Why [`Mapper::map`] or [`Mapper::unmap`] refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MapError {
+///
+/// Name: ratified 2026-12-27 (UTC).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Error {
     /// Ran out of frames while building intermediate tables.
     OutOfPageFrames,
     /// The virtual or physical address is not 4 KiB aligned.
@@ -53,28 +56,26 @@ pub enum MapError {
     WritableAndExecutable,
 }
 
-impl core::fmt::Display for MapError {
+impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            MapError::OutOfPageFrames => "the allocator has no page frame for a table",
-            MapError::Misaligned => "an address or frame is not aligned as the mapping needs",
-            MapError::AlreadyMapped => "something is already mapped here",
-            MapError::WrongHalf => "the address belongs to the other half of the address space",
-            MapError::ReservedPage => {
-                "the address is in the top page of the low half, kept unmapped"
-            }
-            MapError::NotMapped => "nothing is mapped at this address",
-            MapError::InsideBlock => "the page is part of a block and cannot be unmapped alone",
-            MapError::UnsupportedSize => "the format has no leaf of that size",
-            MapError::BadRegion => "the region has no end inside the address space",
-            MapError::WritableAndExecutable => {
+            Error::OutOfPageFrames => "the allocator has no page frame for a table",
+            Error::Misaligned => "an address or frame is not aligned as the mapping needs",
+            Error::AlreadyMapped => "something is already mapped here",
+            Error::WrongHalf => "the address belongs to the other half of the address space",
+            Error::ReservedPage => "the address is in the top page of the low half, kept unmapped",
+            Error::NotMapped => "nothing is mapped at this address",
+            Error::InsideBlock => "the page is part of a block and cannot be unmapped alone",
+            Error::UnsupportedSize => "the format has no leaf of that size",
+            Error::BadRegion => "the region has no end inside the address space",
+            Error::WritableAndExecutable => {
                 "the mapping would make a frame writable and executable in one space"
             }
         })
     }
 }
 
-impl core::error::Error for MapError {}
+impl core::error::Error for Error {}
 
 /// Builds page tables, for any [`PageFormat`].
 ///
@@ -115,7 +116,7 @@ where
     /// mapper from the moment it is returned (no live leaf maps it, and nothing else holds a
     /// reference into it), and reachable through `physical_to_pointer`. The safe methods zero each such
     /// frame through that pointer, so a frame that breaks any of these makes safe code reach
-    /// undefined behavior. A misaligned frame is refused with [`MapError::Misaligned`] before it is
+    /// undefined behavior. A misaligned frame is refused with [`Error::Misaligned`] before it is
     /// touched; the rest the mapper cannot check.
     pub unsafe fn new(
         root: PhysicalMemoryAddress,
@@ -135,10 +136,10 @@ where
     /// Take a frame from the allocator and zero it, before it becomes reachable by the hardware, or
     /// the walk reads whatever garbage was in RAM and follows it. A misaligned frame is refused
     /// before it is written through.
-    fn fresh_table(&mut self) -> Result<PhysicalMemoryAddress, MapError> {
-        let new = (self.allocate_page_frame)().ok_or(MapError::OutOfPageFrames)?;
+    fn fresh_table(&mut self) -> Result<PhysicalMemoryAddress, Error> {
+        let new = (self.allocate_page_frame)().ok_or(Error::OutOfPageFrames)?;
         if !new.is_multiple_of(PAGE_SIZE) {
-            return Err(MapError::Misaligned);
+            return Err(Error::Misaligned);
         }
         // SAFETY: a fresh, page-aligned frame the allocator gave up exclusively, reachable through
         // `physical_to_pointer`, per `new`'s contract.
@@ -168,7 +169,7 @@ where
     /// ```
     /// # use std::cell::RefCell;
     /// # use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
-    /// # use page_tables::{Aarch64, Flags, Half, MapError, Mapper, PageTable};
+    /// # use page_tables::{Aarch64, Flags, Half, Error, Mapper, PageTable};
     /// # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
     /// # let mut fresh = || {
     /// #     let p = Box::into_raw(Box::new(PageTable::new()));
@@ -188,10 +189,10 @@ where
     /// assert!(physical_address.get() == 0x4000_0000 && flags.is_user_executable() && !flags.is_writable());
     ///
     /// // Overwriting a live mapping would go valid to valid and leak the old frame: refused.
-    /// assert_eq!(m.map(page(0x40_0000), frame(0x5000_0000), Flags::user_data()), Err(MapError::AlreadyMapped));
+    /// assert_eq!(m.map(page(0x40_0000), frame(0x5000_0000), Flags::user_data()), Err(Error::AlreadyMapped));
     /// // A kernel address in user tables is a mapping the CPU would never consult.
     /// let kernel = m.map(page(0xffff_0000_0000_0000), frame(0x4000_0000), Flags::kernel_data());
-    /// assert_eq!(kernel, Err(MapError::WrongHalf));
+    /// assert_eq!(kernel, Err(Error::WrongHalf));
     /// # drop(m); // the mapper borrows the tables; it goes first
     /// # for p in tables.borrow_mut().drain(..) {
     /// #     // SAFETY: each `p` came from `Box::into_raw` above and is registered exactly once.
@@ -203,20 +204,20 @@ where
         virtual_address: V,
         physical_address: PhysicalMemoryAddress,
         flags: Flags,
-    ) -> Result<(), MapError> {
+    ) -> Result<(), Error> {
         let virtual_address = virtual_address.get();
         // The hardware selects the table set from the top bits before it touches an index, so
         // mapping a high address into the low tables would build a mapping the CPU never consults.
         if !F::is_in_half(self.half, virtual_address) {
-            return Err(MapError::WrongHalf);
+            return Err(Error::WrongHalf);
         }
         if self.half == Half::Low && virtual_address >= F::LOW_HALF_MAPPING_END {
-            return Err(MapError::ReservedPage);
+            return Err(Error::ReservedPage);
         }
 
         if !virtual_address.is_multiple_of(PAGE_SIZE) || !physical_address.is_multiple_of(PAGE_SIZE)
         {
-            return Err(MapError::Misaligned);
+            return Err(Error::Misaligned);
         }
 
         let mut table_physical_address = self.root;
@@ -237,7 +238,7 @@ where
             } else if F::is_block(*entry) {
                 // A block already maps this address. Descending would take the block's frame for
                 // a page table and write a leaf into somebody's data.
-                return Err(MapError::AlreadyMapped);
+                return Err(Error::AlreadyMapped);
             }
 
             table_physical_address = F::entry_physical_address(*entry);
@@ -250,7 +251,7 @@ where
             unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i] };
 
         if F::is_present(*entry) {
-            return Err(MapError::AlreadyMapped);
+            return Err(Error::AlreadyMapped);
         }
 
         *entry = F::leaf_entry(physical_address, flags);
@@ -262,7 +263,7 @@ where
     /// block written one or two levels up, with the tables above it created as needed.
     ///
     /// Refuses a misaligned `virtual_address` or `physical_address` (both must be multiples of `size`), a size the format
-    /// cannot encode ([`MapError::UnsupportedSize`]), and anything already present at or above the
+    /// cannot encode ([`Error::UnsupportedSize`]), and anything already present at or above the
     /// block's slot, **including an empty table**: taking over a table slot would orphan the table
     /// frame, and the mapper does not own frames to free them.
     pub fn map_block(
@@ -271,24 +272,23 @@ where
         physical_address: PhysicalMemoryAddress,
         size: PageSize,
         flags: Flags,
-    ) -> Result<(), MapError> {
+    ) -> Result<(), Error> {
         if size == PageSize::FourKibibytes {
             return self.map(virtual_address, physical_address, flags);
         }
         let virtual_address = virtual_address.get();
         if !F::is_in_half(self.half, virtual_address) {
-            return Err(MapError::WrongHalf);
+            return Err(Error::WrongHalf);
         }
         let bytes = size.size_bytes();
         // A low-half address is below `1 << SPLIT_SHIFT`, so the sum cannot wrap.
         if self.half == Half::Low && virtual_address + bytes > F::LOW_HALF_MAPPING_END {
-            return Err(MapError::ReservedPage);
+            return Err(Error::ReservedPage);
         }
         if !virtual_address.is_multiple_of(bytes) || !physical_address.is_multiple_of(bytes) {
-            return Err(MapError::Misaligned);
+            return Err(Error::Misaligned);
         }
-        let leaf =
-            F::block_entry(physical_address, flags, size).ok_or(MapError::UnsupportedSize)?;
+        let leaf = F::block_entry(physical_address, flags, size).ok_or(Error::UnsupportedSize)?;
         // Every CPU format here has at least three levels, so a 1 GiB block (two up) always has a
         // level to sit at; a format with fewer would have declined above.
         let leaf_level = F::LEVELS - 1 - size.levels_above_bottom();
@@ -304,7 +304,7 @@ where
                 let new = self.fresh_table()?;
                 *entry = F::table_entry(new, level);
             } else if F::is_block(*entry) {
-                return Err(MapError::AlreadyMapped);
+                return Err(Error::AlreadyMapped);
             }
             table_physical_address = F::entry_physical_address(*entry);
         }
@@ -314,7 +314,7 @@ where
         let entry =
             unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i] };
         if F::is_present(*entry) {
-            return Err(MapError::AlreadyMapped);
+            return Err(Error::AlreadyMapped);
         }
         *entry = leaf;
         Ok(())
@@ -335,16 +335,16 @@ where
         len: u64,
         flags: Flags,
         largest: PageSize,
-    ) -> Result<(), MapError> {
+    ) -> Result<(), Error> {
         let virtual_address = virtual_address.get();
         if !len.is_multiple_of(PAGE_SIZE) {
-            return Err(MapError::Misaligned);
+            return Err(Error::Misaligned);
         }
         // A span that runs past the top of the address space has no end: refuse it whole, before
         // anything is mapped, so no address below wraps.
         if virtual_address.checked_add(len).is_none() || physical_address.checked_add(len).is_none()
         {
-            return Err(MapError::BadRegion);
+            return Err(Error::BadRegion);
         }
         let mut done = 0;
         while done < len {
@@ -366,20 +366,20 @@ where
     }
 
     /// Map `count` consecutive pages. A run whose end passes `u64::MAX` in either address space is
-    /// refused whole with [`MapError::BadRegion`], before anything is mapped.
+    /// refused whole with [`Error::BadRegion`], before anything is mapped.
     pub fn map_range(
         &mut self,
         virtual_address: V,
         physical_address: PhysicalMemoryAddress,
         count: u64,
         flags: Flags,
-    ) -> Result<(), MapError> {
+    ) -> Result<(), Error> {
         let virtual_address = virtual_address.get();
-        let span = count.checked_mul(PAGE_SIZE).ok_or(MapError::BadRegion)?;
+        let span = count.checked_mul(PAGE_SIZE).ok_or(Error::BadRegion)?;
         if virtual_address.checked_add(span).is_none()
             || physical_address.checked_add(span).is_none()
         {
-            return Err(MapError::BadRegion);
+            return Err(Error::BadRegion);
         }
         for i in 0..count {
             self.map(
@@ -402,7 +402,7 @@ where
     /// ```
     /// # use std::cell::RefCell;
     /// # use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
-    /// # use page_tables::{Aarch64, Flags, Half, MapError, Mapper, PageTable};
+    /// # use page_tables::{Aarch64, Flags, Half, Error, Mapper, PageTable};
     /// # let tables: RefCell<Vec<*mut PageTable>> = RefCell::new(Vec::new());
     /// # let mut fresh = || {
     /// #     let p = Box::into_raw(Box::new(PageTable::new()));
@@ -422,7 +422,7 @@ where
     /// flush.flush(|virtual_address| assert_eq!(virtual_address, page(0x40_0000))); // the kernel's `tlbi vaae1is` goes here
     /// assert!(m.translate(page(0x40_0000)).is_none());
     /// m.map(page(0x40_0000), PhysicalMemoryAddress::new(0x5000_0000), Flags::user_data()).unwrap(); // free again
-    /// # let _ = MapError::AlreadyMapped;
+    /// # let _ = Error::AlreadyMapped;
     /// # drop(m); // the mapper borrows the tables; it goes first
     /// # for p in tables.borrow_mut().drain(..) {
     /// #     // SAFETY: each `p` came from `Box::into_raw` above and is registered exactly once.
@@ -432,13 +432,13 @@ where
     pub fn unmap(
         &mut self,
         virtual_address: V,
-    ) -> Result<(PhysicalMemoryAddress, TranslationLookasideBufferFlush<V>), MapError> {
+    ) -> Result<(PhysicalMemoryAddress, TranslationLookasideBufferFlush<V>), Error> {
         let virtual_address = virtual_address.get();
         if !F::is_in_half(self.half, virtual_address) {
-            return Err(MapError::WrongHalf);
+            return Err(Error::WrongHalf);
         }
         if !virtual_address.is_multiple_of(PAGE_SIZE) {
-            return Err(MapError::Misaligned);
+            return Err(Error::Misaligned);
         }
 
         let mut table_physical_address = self.root;
@@ -449,10 +449,10 @@ where
             let entry =
                 unsafe { (*(self.physical_to_pointer)(table_physical_address)).entries()[i] };
             if !F::is_present(entry) {
-                return Err(MapError::NotMapped);
+                return Err(Error::NotMapped);
             }
             if F::is_block(entry) {
-                return Err(MapError::InsideBlock);
+                return Err(Error::InsideBlock);
             }
             table_physical_address = F::entry_physical_address(entry);
         }
@@ -463,7 +463,7 @@ where
             unsafe { &mut (*(self.physical_to_pointer)(table_physical_address)).entries_mut()[i] };
 
         if !F::is_present(*entry) {
-            return Err(MapError::NotMapped);
+            return Err(Error::NotMapped);
         }
 
         let physical_address = F::entry_physical_address(*entry);
@@ -680,6 +680,7 @@ impl WalkStep {
 ///
 /// Name: ratified 2026-11-20 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum WalkEnd {
     /// A present leaf at the last level.
     Mapped,

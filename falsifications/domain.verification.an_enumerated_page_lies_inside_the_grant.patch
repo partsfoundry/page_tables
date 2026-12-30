@@ -16,18 +16,18 @@ needs the alignment assertion rather than containment alone.
 The other guard in `grant_pages`, the wrap check, is broken by the `a_grant_the_domain_cannot_
 express_is_refused` record instead, so the two patches are not copies.
 
-Region: 1 src/domain.rs grant_pages sha256:0c9ad8b3c5c04a4ae4595b6577ddc6c812b9f046497cfa7e058975cb500b4bc7
+Region: 1 src/domain.rs grant_pages sha256:782738e3887203ffb44051c367cc7e17816b91f42a1f52649cfb8d5e3330a492
 
 diff --git a/src/domain.rs b/src/domain.rs
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -44,9 +44,6 @@
- /// [`MapError::BadRegion`] (such a region has no end). A trailing partial page is not refused and
+@@ -77,9 +77,6 @@
+ /// [`Error::BadRegion`] (such a region has no end). A trailing partial page is not refused and
  /// not mapped: the device reaches less than it was granted, never more.
- pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, MapError> {
+ pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
 -    if !r.base.is_multiple_of(PAGE_SIZE) {
--        return Err(MapError::Misaligned);
+-        return Err(Error::Misaligned);
 -    }
      if r.base.checked_add(r.size).is_none() {
-         return Err(MapError::BadRegion);
+         return Err(Error::BadRegion);
      }

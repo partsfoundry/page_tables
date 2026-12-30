@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::domain::build_identity_domain;
 use page_tables::{
-    Aarch64, DirectMemoryAccessRegion, Flags, Half, Ia32e, MapError, Mapper, PAGE_SIZE, PageFormat,
+    Aarch64, DirectMemoryAccessRegion, Error, Flags, Half, Ia32e, Mapper, PAGE_SIZE, PageFormat,
     PageSize, PageTable, Sv39, Vtd,
 };
 
@@ -191,7 +191,7 @@ fn check<F: PageFormat>(
     n: usize,
     root: PhysicalMemoryAddress,
     pool: &FailingPool,
-    result: Result<(), MapError>,
+    result: Result<(), Error>,
     full: Option<&[Leaf]>,
 ) -> (bool, Walk) {
     let w = walk::<F>(pool, root);
@@ -219,7 +219,7 @@ fn check<F: PageFormat>(
             // (3)
             assert_eq!(
                 e,
-                MapError::OutOfPageFrames,
+                Error::OutOfPageFrames,
                 "{what}, allocation {n}: wrong error"
             );
             // (2) A prefix of the successful run, and a strict one: the failing request's own
@@ -242,7 +242,7 @@ fn check<F: PageFormat>(
 /// succeeds. Returns how many runs failed and how many empty tables the failures left in total.
 fn sweep<F: PageFormat>(
     what: &str,
-    run: impl Fn(PhysicalMemoryAddress, &FailingPool) -> Result<(), MapError>,
+    run: impl Fn(PhysicalMemoryAddress, &FailingPool) -> Result<(), Error>,
 ) -> (usize, usize) {
     let full = {
         let pool = FailingPool::new(None);

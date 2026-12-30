@@ -7,7 +7,7 @@
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualDeviceAddress};
 
-use crate::{Flags, Half, MapError, Mapper, PAGE_SIZE, PageFormat, PageTable};
+use crate::{Error, Flags, Half, Mapper, PAGE_SIZE, PageFormat, PageTable};
 
 /// A physical region a device is allowed to touch: `[base, base + size)`, 4 KiB aligned.
 ///
@@ -72,16 +72,16 @@ impl DirectMemoryAccessRegion {
 /// can express.** The decision half of [`build_identity_domain`], loopless so Kani can quantify it
 /// over every region.
 ///
-/// Refuses an unaligned `base` with [`MapError::Misaligned`] (rounding down would map bytes below
+/// Refuses an unaligned `base` with [`Error::Misaligned`] (rounding down would map bytes below
 /// the grant, rounding up would shift it) and a `base + size` that wraps `u64` with
-/// [`MapError::BadRegion`] (such a region has no end). A trailing partial page is not refused and
+/// [`Error::BadRegion`] (such a region has no end). A trailing partial page is not refused and
 /// not mapped: the device reaches less than it was granted, never more.
-pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, MapError> {
+pub fn grant_pages(r: DirectMemoryAccessRegion) -> Result<u64, Error> {
     if !r.base.is_multiple_of(PAGE_SIZE) {
-        return Err(MapError::Misaligned);
+        return Err(Error::Misaligned);
     }
     if r.base.checked_add(r.size).is_none() {
-        return Err(MapError::BadRegion);
+        return Err(Error::BadRegion);
     }
     Ok(r.size / PAGE_SIZE)
 }
@@ -106,7 +106,7 @@ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryA
 /// supplies intermediate tables, `physical_to_pointer` is the transform of the domain (a [`Mapper`]
 /// of `VirtualDeviceAddress`), and `F` is the format.
 /// Every page is mapped IOVA == PA with its region's [`DirectMemoryAccessRegion::flags`]; overlapping regions fail
-/// with [`MapError::AlreadyMapped`]. A caller who reopens a domain names `VirtualDeviceAddress` as
+/// with [`Error::AlreadyMapped`]. A caller who reopens a domain names `VirtualDeviceAddress` as
 /// the fourth parameter, because the default is a CPU's mapper.
 ///
 /// # Safety
@@ -118,7 +118,7 @@ pub unsafe fn build_identity_domain<A, P, F>(
     allocate_page_frame: A,
     physical_to_pointer: P,
     regions: &[DirectMemoryAccessRegion],
-) -> Result<(), MapError>
+) -> Result<(), Error>
 where
     A: FnMut() -> Option<PhysicalMemoryAddress>,
     P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
@@ -142,7 +142,7 @@ where
         for i in 0..pages {
             // Proved unreachable (`a_page_index_below_the_count_always_resolves`); an error rather
             // than a silent `continue`, because the compiler cannot see that.
-            let page = grant_page(*r, i).ok_or(MapError::BadRegion)?;
+            let page = grant_page(*r, i).ok_or(Error::BadRegion)?;
             // The tables are not installed yet, so no leaf needs a flush. `AlreadyMapped` means two
             // grants overlap, and fails the build closed.
             // This is where the identity is chosen: the address the device emits equals the
@@ -290,7 +290,7 @@ mod verification {
     /// Falsification: replayable `falsifications/domain.verification.the_enumeration_is_injective.patch`
     /// **The enumeration is injective: two distinct indices are two distinct pages.** So one region's
     /// build never maps the same IOVA twice, which matters because [`Mapper::map`] refuses a second
-    /// write to a live leaf ([`MapError::AlreadyMapped`]): without injectivity a perfectly legal grant
+    /// write to a live leaf ([`Error::AlreadyMapped`]): without injectivity a perfectly legal grant
     /// could fail its own build. Together with soundness and completeness this pins the mapped set to
     /// exactly the grant's whole pages, counted once each.
     #[kani::proof]
@@ -353,7 +353,7 @@ mod tests {
     // A synthetic physical address space: the tests choose "physical" addresses in the low half
     // every format can express, and the host frames sit behind `physical_to_pointer`. A host allocator's
     // addresses need not lie in the low half (on aarch64 Linux they do not), and
-    // `build_identity_domain` rightly refuses those with `MapError::WrongHalf`.
+    // `build_identity_domain` rightly refuses those with `Error::WrongHalf`.
 
     const fn physical(value: u64) -> PhysicalMemoryAddress {
         PhysicalMemoryAddress::new(value)

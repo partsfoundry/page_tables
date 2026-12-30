@@ -13,8 +13,8 @@ use std::cell::{Cell, RefCell};
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::{
-    Aarch64, Flags, Half, Ia32e, MapError, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable,
-    Sv39, Sv39Mae, TranslationLookasideBufferFlush, Vtd,
+    Aarch64, Error, Flags, Half, Ia32e, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable, Sv39,
+    Sv39Mae, TranslationLookasideBufferFlush, Vtd,
 };
 
 const fn virtual_cpu(value: u64) -> VirtualCpuAddress {
@@ -241,7 +241,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
             physical(0x1000),
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
     assert_eq!(pool.used(), used, "the refusal allocated a table");
     assert_eq!(
@@ -260,7 +260,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
     m.map_block(
         virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE),
@@ -276,7 +276,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
 }
 
@@ -300,12 +300,12 @@ fn unmapping_inside_a_block_is_refused<F: PageFormat>() {
     .unwrap();
     assert_eq!(
         m.unmap(virtual_cpu(VIRTUAL_ADDRESS)).map(|_| ()),
-        Err(MapError::InsideBlock)
+        Err(Error::InsideBlock)
     );
     assert_eq!(
         m.unmap(virtual_cpu(VIRTUAL_ADDRESS + PAGE_SIZE))
             .map(|_| ()),
-        Err(MapError::InsideBlock)
+        Err(Error::InsideBlock)
     );
     assert!(m.translate(virtual_cpu(VIRTUAL_ADDRESS)).is_some());
 }
@@ -337,7 +337,7 @@ fn a_block_over_a_table_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
 }
 
@@ -359,7 +359,7 @@ fn a_misaligned_block_is_refused() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::Misaligned)
+        Err(Error::Misaligned)
     );
     assert_eq!(
         m.map_block(
@@ -368,7 +368,7 @@ fn a_misaligned_block_is_refused() {
             PageSize::OneGibibyte,
             Flags::user_data()
         ),
-        Err(MapError::Misaligned)
+        Err(Error::Misaligned)
     );
     assert_eq!(pool.used(), 1, "a refused block allocated a table");
 }
@@ -385,7 +385,7 @@ fn vtd_declines_blocks() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::UnsupportedSize)
+        Err(Error::UnsupportedSize)
     );
     assert_eq!(pool.used(), 1);
     // And a 4 KiB "block" is a page, on every format, this one included.
@@ -444,7 +444,7 @@ fn a_span_maps_exactly_its_pages<F: PageFormat>() {
     assert_eq!(
         m.unmap(virtual_cpu(virtual_address + PAGE_SIZE))
             .map(|_| ()),
-        Err(MapError::InsideBlock)
+        Err(Error::InsideBlock)
     );
     let (_, flush) = m.unmap(virtual_cpu(virtual_address)).unwrap();
     never_installed(flush);
@@ -570,7 +570,7 @@ fn a_span_that_is_not_whole_pages_is_refused() {
             Flags::kernel_data(),
             PageSize::TwoMebibytes
         ),
-        Err(MapError::Misaligned)
+        Err(Error::Misaligned)
     );
 }
 
@@ -591,7 +591,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
             physical(PHYSICAL_ADDRESS),
             Flags::user_data()
         ),
-        Err(MapError::ReservedPage),
+        Err(Error::ReservedPage),
         "the top page of the x86_64 user half was mapped",
     );
     assert_eq!(
@@ -601,7 +601,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::ReservedPage),
+        Err(Error::ReservedPage),
         "a block reaching the top page of the x86_64 user half was mapped",
     );
     assert_eq!(
@@ -611,7 +611,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
             PageSize::OneGibibyte,
             Flags::user_data()
         ),
-        Err(MapError::ReservedPage),
+        Err(Error::ReservedPage),
     );
     assert_eq!(
         m.map(

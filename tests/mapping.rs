@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress, VirtualDeviceAddress};
 use page_tables::{
-    Aarch64, AmdVi, DirectMemoryAccessRegion, Flags, Half, Ia32e, MapError, Mapper, NextMapped,
+    Aarch64, AmdVi, DirectMemoryAccessRegion, Error, Flags, Half, Ia32e, Mapper, NextMapped,
     PAGE_SIZE, PageFormat, PageSize, PageTable, Sv39, Sv39Mae, TranslationLookasideBufferFlush,
     Vtd, Walk, WalkEnd, WalkStep,
 };
@@ -283,13 +283,13 @@ fn mapping_into_the_wrong_half_is_refused() {
             physical(0x1000),
             Flags::kernel_data()
         ),
-        Err(MapError::WrongHalf)
+        Err(Error::WrongHalf)
     );
 
     let mut high = pool.mapper(Half::High);
     assert_eq!(
         high.map(virtual_cpu(0x1000), physical(0x1000), Flags::kernel_data()),
-        Err(MapError::WrongHalf)
+        Err(Error::WrongHalf)
     );
 }
 
@@ -354,7 +354,7 @@ fn running_out_of_page_frames_is_an_error_not_a_panic() {
 
     assert_eq!(
         m.map(virtual_cpu(0x1000), physical(0x1000), Flags::kernel_data()),
-        Err(MapError::OutOfPageFrames)
+        Err(Error::OutOfPageFrames)
     );
 }
 
@@ -365,11 +365,11 @@ fn misaligned_virtual_addresses_are_rejected() {
 
     assert_eq!(
         m.map(virtual_cpu(0x1001), physical(0x1000), Flags::kernel_data()),
-        Err(MapError::Misaligned)
+        Err(Error::Misaligned)
     );
     assert_eq!(
         m.map(virtual_cpu(0x1000), physical(0x1001), Flags::kernel_data()),
-        Err(MapError::Misaligned)
+        Err(Error::Misaligned)
     );
 }
 
@@ -392,7 +392,7 @@ fn mapping_over_an_existing_mapping_is_an_error() {
             physical(0x5000_0000),
             Flags::kernel_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
 }
 
@@ -567,7 +567,7 @@ fn unmapping_nothing_is_an_error_not_a_silent_success() {
     let mut m = pool.mapper(Half::Low);
 
     match m.unmap(virtual_cpu(0x1000)) {
-        Err(MapError::NotMapped) => {}
+        Err(Error::NotMapped) => {}
         other => panic!("expected NotMapped, got {other:?}"),
     }
 }
@@ -598,7 +598,7 @@ fn changing_a_mapping_is_forced_through_break_before_make() {
             physical(0x5000_0000),
             Flags::kernel_data()
         ),
-        Err(MapError::AlreadyMapped),
+        Err(Error::AlreadyMapped),
     );
 
     // The legal one: BREAK...
@@ -849,7 +849,7 @@ fn a_walk_never_reads_a_table_the_caller_refuses() {
 
 /// **A run that has no end is refused before it maps anything**: a count whose byte length
 /// overflows, and one whose end passes `u64::MAX` in either address space, answer
-/// [`MapError::BadRegion`] and leave the tables empty (no table frame is taken).
+/// [`Error::BadRegion`] and leave the tables empty (no table frame is taken).
 #[test]
 fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
     let pool = Pool::new(16);
@@ -858,11 +858,11 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
 
     assert_eq!(
         m.map_range(virtual_cpu(0x1000), physical(0x1000), u64::MAX, f),
-        Err(MapError::BadRegion)
+        Err(Error::BadRegion)
     );
     assert_eq!(
         m.map_range(virtual_cpu(0x1000), physical(0x1000), (1 << 52) - 1, f),
-        Err(MapError::BadRegion)
+        Err(Error::BadRegion)
     );
     assert_eq!(
         m.map_range(
@@ -871,7 +871,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
             2,
             f
         ),
-        Err(MapError::BadRegion)
+        Err(Error::BadRegion)
     );
     let top = u64::MAX - PAGE_SIZE + 1;
     assert_eq!(
@@ -882,7 +882,7 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
             f,
             page_tables::PageSize::FourKibibytes
         ),
-        Err(MapError::BadRegion)
+        Err(Error::BadRegion)
     );
     assert_eq!(
         m.map_span(
@@ -892,14 +892,14 @@ fn a_range_or_span_past_the_top_of_the_address_space_is_refused_whole() {
             f,
             page_tables::PageSize::FourKibibytes
         ),
-        Err(MapError::BadRegion)
+        Err(Error::BadRegion)
     );
     assert_eq!(pool.remaining(), 16, "a refused run takes no table frame");
     assert!(m.translate(virtual_cpu(0x1000)).is_none());
 }
 
 /// **A frame the allocator returns without 4 KiB alignment is refused before it is written
-/// through**, with [`MapError::Misaligned`], and nothing is mapped.
+/// through**, with [`Error::Misaligned`], and nothing is mapped.
 #[test]
 fn a_misaligned_frame_from_the_allocator_is_refused() {
     let pool = Pool::new(16);
@@ -912,7 +912,7 @@ fn a_misaligned_frame_from_the_allocator_is_refused() {
             physical(0x4000_0000),
             Flags::user_data()
         ),
-        Err(MapError::Misaligned)
+        Err(Error::Misaligned)
     );
     assert!(m.translate(virtual_cpu(0x40_0000)).is_none());
 }
@@ -982,20 +982,20 @@ fn the_public_types_share_the_common_traits() {
     assert!(rendered.len() < 100, "{rendered}");
 }
 
-/// `MapError` is a `core::error::Error` with a message for every variant.
+/// `Error` is a `core::error::Error` with a message for every variant.
 #[test]
 fn a_map_error_displays_and_is_an_error() {
     fn takes_error(_: &dyn core::error::Error) {}
     for e in [
-        MapError::OutOfPageFrames,
-        MapError::Misaligned,
-        MapError::AlreadyMapped,
-        MapError::WrongHalf,
-        MapError::NotMapped,
-        MapError::InsideBlock,
-        MapError::UnsupportedSize,
-        MapError::BadRegion,
-        MapError::WritableAndExecutable,
+        Error::OutOfPageFrames,
+        Error::Misaligned,
+        Error::AlreadyMapped,
+        Error::WrongHalf,
+        Error::NotMapped,
+        Error::InsideBlock,
+        Error::UnsupportedSize,
+        Error::BadRegion,
+        Error::WritableAndExecutable,
     ] {
         takes_error(&e);
         assert!(!e.to_string().is_empty());

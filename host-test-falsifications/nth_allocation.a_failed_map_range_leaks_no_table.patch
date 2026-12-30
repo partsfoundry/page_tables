@@ -38,7 +38,7 @@ diff --git a/src/mapper.rs b/src/mapper.rs
 +                    if let Some(e) = first {
 +                        unsafe { *e = 0 };
 +                    }
-+                    return Err(MapError::OutOfPageFrames);
++                    return Err(Error::OutOfPageFrames);
 +                };
  
                  *entry = F::table_entry(new, level);

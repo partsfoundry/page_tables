@@ -5,6 +5,8 @@ sentence beside it.
 
 ## Unreleased
 
+- `MapError` is renamed to `Error` and implements `Hash`; `Error`, `WalkEnd`, `NextMapped` and
+  `PageSize` are `#[non_exhaustive]`, so a new variant or page size is not a breaking change.
 - The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
 - `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
   (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.

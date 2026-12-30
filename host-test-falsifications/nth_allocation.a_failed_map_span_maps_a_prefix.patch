@@ -20,7 +20,7 @@ diff --git a/src/mapper.rs b/src/mapper.rs
 --- a/src/mapper.rs
 +++ b/src/mapper.rs
 @@ -345,6 +345,7 @@ where
-             return Err(MapError::BadRegion);
+             return Err(Error::BadRegion);
          }
          let mut done = 0;
 +        let mut failed = None;

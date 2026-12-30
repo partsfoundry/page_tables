@@ -6,7 +6,7 @@
 //!
 //! **A block is a leaf the walk meets early.** [`PageSize`] names the 2 MiB and 1 GiB leaves, and
 //! [`Mapper::map_span`] picks the largest that fits. `map` refuses to descend through a block,
-//! `unmap` refuses to take a 4 KiB bite out of one ([`MapError::InsideBlock`]), and `translate`
+//! `unmap` refuses to take a 4 KiB bite out of one ([`Error::InsideBlock`]), and `translate`
 //! stops at one and adds the offset. Nothing splits a block.
 //!
 //! # BUGS
@@ -82,7 +82,7 @@ mod virtual_address_kind;
 
 pub use flags::Flags;
 use flags::*;
-pub use mapper::{MapError, Mapper, Walk, WalkEnd, WalkStep};
+pub use mapper::{Error, Mapper, Walk, WalkEnd, WalkStep};
 pub use next_mapped::NextMapped;
 pub use page_format::{Half, PageFormat, is_user_page_virtual_address};
 pub use page_size::{PAGE_SIZE, PageSize};

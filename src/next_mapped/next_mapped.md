@@ -3,8 +3,8 @@ descent included. A budget below [`PageFormat::LEVELS`] counts as `LEVELS`, so e
 that does not find a page moves past at least one.
 
 Refuses a mapper of the high half and a `cursor` outside the low half or above
-[`PageFormat::LOW_HALF_MAPPING_END`] ([`MapError::WrongHalf`]), and a misaligned one
-([`MapError::Misaligned`]).
+[`PageFormat::LOW_HALF_MAPPING_END`] ([`Error::WrongHalf`]), and a misaligned one
+([`Error::Misaligned`]).
 
 # Examples
 
