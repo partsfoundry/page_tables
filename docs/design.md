@@ -78,7 +78,9 @@ it.
 
 The device table entry lives in this crate rather than in a driver. Its claims are bit positions,
 so Kani proves them on any host, where an x86-64 kernel's own proofs compile only on an x86-64
-host.
+host. Both device-table constructors return a `Result`: an unaligned root is
+`Error::PhysicalAddressMisaligned`, and one with a bit outside the 51:12 field is
+`Error::PhysicalAddressOutOfRange`, rather than silently masking the root to a different table.
 
 ## Reserved bits are spelled as literals
 

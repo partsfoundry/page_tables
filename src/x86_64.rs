@@ -13,7 +13,7 @@ use memory_address_kinds::PhysicalMemoryAddress;
 
 use crate::{
     ACCESS_DEVICE, ACCESS_GLOBAL, ACCESS_KERNEL_EXEC, ACCESS_USER, ACCESS_USER_EXEC, ACCESS_WRITE,
-    ACCESS_WRITE_COMBINE, Flags, Half, PageFormat, PageSize,
+    ACCESS_WRITE_COMBINE, Error, Flags, Half, PageFormat, PageSize,
 };
 
 /// **Page attribute table**: what the eight PAT entries mean, as `arch::x86_64::initialize` programs `IA32_PAT` on every core.
@@ -513,11 +513,11 @@ const DTE_IW: u64 = 1 << 62;
 
 /// **A device table entry's first qword is built from fields that share no bit**: V, TV, the
 /// four-level mode, the root pointer, `IR` and `IW`. The root is the one operand that is not a
-/// constant: both constructors return `None` for a root with a bit outside `AMD_VI_PHYSICAL_ADDRESS_MASK`,
-/// so the root that reaches the `|` lies inside that mask, and the mask is asserted disjoint from
-/// the rest here. Every `|` in `device_table_entry` and `blocked_device_table_entry` is then its
-/// own `^`, and the mutation exclusions for them name this constant: the compiler checks what no
-/// test can.
+/// constant: both constructors return `Err(Error::PhysicalAddressOutOfRange)`, not `None`, for a
+/// root with a bit outside `AMD_VI_PHYSICAL_ADDRESS_MASK`, so the root that reaches the `|` lies
+/// inside that mask, and the mask is asserted disjoint from the rest here. Every `|` in
+/// `device_table_entry` and `blocked_device_table_entry` is then its own `^`, and the mutation
+/// exclusions for them name this constant: the compiler checks what no test can.
 ///
 /// Name: provisional, minted 2026-10-31 (UTC).
 #[allow(dead_code)] // a compile-time check; nothing refers to it by name
@@ -544,17 +544,28 @@ impl AmdVi {
     /// **The device table entry of a device confined to the table at `root`**: valid, translating,
     /// four levels, read and write allowed so the leaves decide, tagged `domain` (Table 7). Every
     /// other bit is zero: no interrupt remapping (`IV`, bit 128, clear), no Input/Output Translation Lookaside Buffer (IOTLB), no exclusion
-    /// (`EX`), events not suppressed. `None` when `root` is not a 4 KiB-aligned address the 40-bit
-    /// root field can hold, because the alternative is a silent mask that points the device at a
-    /// different table.
+    /// (`EX`), events not suppressed. Refuses an unaligned or out-of-field root rather than
+    /// silently masking it to a different table.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::PhysicalAddressMisaligned`] when `root` is not 4 KiB-aligned, and
+    /// [`Error::PhysicalAddressOutOfRange`] when `root` has a bit outside
+    /// [`PageFormat::PHYSICAL_ADDRESS_MASK`] (bits 51:12).
     ///
     /// Name: ratified 2026-11-20 (UTC).
-    pub const fn device_table_entry(root: PhysicalMemoryAddress, domain: u16) -> Option<[u64; 4]> {
+    pub const fn device_table_entry(
+        root: PhysicalMemoryAddress,
+        domain: u16,
+    ) -> Result<[u64; 4], Error> {
         let root = root.get();
-        if root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
-            return None;
+        if root & (crate::PAGE_SIZE - 1) != 0 {
+            return Err(Error::PhysicalAddressMisaligned);
         }
-        Some([
+        if root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
+        }
+        Ok([
             DTE_V | DTE_TV | DTE_MODE_4_LEVEL | root | DTE_IR | DTE_IW,
             domain as u64,
             0,
@@ -564,16 +575,26 @@ impl AmdVi {
 
     /// **The device table entry that denies everything**: a four-level walk to `empty_root`, an
     /// all-zero table, with `IR` and `IW` clear, in domain 0. Every access target-aborts and is
-    /// logged. Why not `Mode` 0 with `IR` = `IW` = 0 is the kernel driver's header. `None` as for
-    /// [`device_table_entry`](Self::device_table_entry).
+    /// logged. Why not `Mode` 0 with `IR` = `IW` = 0 is the kernel driver's header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::PhysicalAddressMisaligned`] when `empty_root` is not 4 KiB-aligned, and
+    /// [`Error::PhysicalAddressOutOfRange`] when `empty_root` has a bit outside
+    /// [`PageFormat::PHYSICAL_ADDRESS_MASK`] (bits 51:12).
     ///
     /// Name: ratified 2026-11-20 (UTC).
-    pub const fn blocked_device_table_entry(empty_root: PhysicalMemoryAddress) -> Option<[u64; 4]> {
+    pub const fn blocked_device_table_entry(
+        empty_root: PhysicalMemoryAddress,
+    ) -> Result<[u64; 4], Error> {
         let empty_root = empty_root.get();
-        if empty_root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
-            return None;
+        if empty_root & (crate::PAGE_SIZE - 1) != 0 {
+            return Err(Error::PhysicalAddressMisaligned);
         }
-        Some([DTE_V | DTE_TV | DTE_MODE_4_LEVEL | empty_root, 0, 0, 0])
+        if empty_root & !AMD_VI_PHYSICAL_ADDRESS_MASK != 0 {
+            return Err(Error::PhysicalAddressOutOfRange);
+        }
+        Ok([DTE_V | DTE_TV | DTE_MODE_4_LEVEL | empty_root, 0, 0, 0])
     }
 }
 
@@ -592,26 +613,38 @@ mod tests {
     fn the_amd_vi_device_table_entries_are_what_table_7_says() {
         assert_eq!(
             AmdVi::device_table_entry(physical(0x1234_5000), 7),
-            Some([0x6000_0000_1234_5803, 7, 0, 0])
+            Ok([0x6000_0000_1234_5803, 7, 0, 0])
         );
         assert_eq!(
             AmdVi::blocked_device_table_entry(physical(0x9000)),
-            Some([0x0000_0000_0000_9803, 0, 0, 0])
+            Ok([0x0000_0000_0000_9803, 0, 0, 0])
         );
         for root in [0x1000, 0x000f_ffff_ffff_f000] {
             let e = AmdVi::device_table_entry(physical(root), 0xffff).unwrap();
             assert_eq!(e[0] & !AMD_VI_DTE_PERMITTED_BITS, 0);
             assert_eq!(e[0] & 0x000f_ffff_ffff_f000, root);
         }
-        for root in [0x0010_0000_0000_0000, 0x1234_5800, u64::MAX] {
+        for root in [0x0010_0000_0000_0000, 0x8000_0000_0000_0000] {
             assert_eq!(
                 AmdVi::device_table_entry(physical(root), 1),
-                None,
+                Err(Error::PhysicalAddressOutOfRange),
                 "{root:#x}"
             );
             assert_eq!(
                 AmdVi::blocked_device_table_entry(physical(root)),
-                None,
+                Err(Error::PhysicalAddressOutOfRange),
+                "{root:#x}"
+            );
+        }
+        for root in [0x1234_5800, u64::MAX] {
+            assert_eq!(
+                AmdVi::device_table_entry(physical(root), 1),
+                Err(Error::PhysicalAddressMisaligned),
+                "{root:#x}"
+            );
+            assert_eq!(
+                AmdVi::blocked_device_table_entry(physical(root)),
+                Err(Error::PhysicalAddressMisaligned),
                 "{root:#x}"
             );
         }
@@ -985,11 +1018,22 @@ mod verification {
         const ROOT_BITS: u64 = 0x000f_ffff_ffff_f000;
         let root: u64 = kani::any();
         let domain: u16 = kani::any();
+        let aligned = root & (PAGE_SIZE - 1) == 0;
         let fits = root & !ROOT_BITS == 0;
 
         match AmdVi::device_table_entry(PhysicalMemoryAddress::new(root), domain) {
-            None => assert!(!fits, "a root the field can hold was refused"),
-            Some(e) => {
+            Err(Error::PhysicalAddressMisaligned) => {
+                assert!(!aligned, "an aligned root was refused as misaligned");
+            }
+            Err(Error::PhysicalAddressOutOfRange) => {
+                assert!(aligned, "an unaligned root was refused as out of range");
+                assert!(
+                    !fits,
+                    "a root the field can hold was refused as out of range"
+                );
+            }
+            Ok(e) => {
+                assert!(aligned, "an unaligned root was accepted");
                 assert!(fits, "a root the field cannot hold was accepted");
                 assert_eq!(
                     e[0] & !AMD_VI_DTE_PERMITTED_BITS,
@@ -1003,10 +1047,21 @@ mod verification {
                 assert_eq!(e[1], domain as u64, "anything but DomainID in bits 127:64");
                 assert_eq!((e[2], e[3]), (0, 0), "interrupt remapping or reserved bits");
             }
+            Err(_) => unreachable!("device_table_entry returned an unexpected error"),
         }
         match AmdVi::blocked_device_table_entry(PhysicalMemoryAddress::new(root)) {
-            None => assert!(!fits, "a root the field can hold was refused"),
-            Some(e) => {
+            Err(Error::PhysicalAddressMisaligned) => {
+                assert!(!aligned, "an aligned root was refused as misaligned");
+            }
+            Err(Error::PhysicalAddressOutOfRange) => {
+                assert!(aligned, "an unaligned root was refused as out of range");
+                assert!(
+                    !fits,
+                    "a root the field can hold was refused as out of range"
+                );
+            }
+            Ok(e) => {
+                assert!(aligned, "an unaligned root was accepted");
                 assert!(fits, "a root the field cannot hold was accepted");
                 assert_eq!(
                     e[0] & !AMD_VI_DTE_PERMITTED_BITS,
@@ -1018,6 +1073,7 @@ mod verification {
                 assert_eq!((e[0] >> 9) & 0b111, 0b100, "Mode is not four levels");
                 assert_eq!((e[1], e[2], e[3]), (0, 0, 0));
             }
+            Err(_) => unreachable!("blocked_device_table_entry returned an unexpected error"),
         }
     }
 

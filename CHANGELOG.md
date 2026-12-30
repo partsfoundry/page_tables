@@ -15,6 +15,9 @@ sentence beside it.
 - `PageFormat::PHYSICAL_ADDRESS_MASK` is public, and the mapper refuses a physical address or
   allocator frame outside it with `Error::PhysicalAddressOutOfRange`, checking alignment before
   the mask and refusing a run whose last page is outside the mask whole.
+- `AmdVi::device_table_entry` and `AmdVi::blocked_device_table_entry` return
+  `Result<[u64; 4], Error>`, refusing an unaligned root with `PhysicalAddressMisaligned` and one
+  with a bit outside the 51:12 field with `PhysicalAddressOutOfRange`.
 - The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
 - `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
   (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.
