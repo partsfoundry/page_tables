@@ -44,11 +44,12 @@ and its address field holds a physical page number (PPN).
   combination, and `Flags::makes_writable_executable_pair` reports two mappings whose combination
   would make a frame writable through one and executable through the other. A format translates
   `Flags` to and from its own descriptor bits.
-- `Error` says why the mapper refused a mapping: an address in the other half or canonical to
-  neither half, an unaligned virtual or physical address, an address or frame outside the format's
-  physical address mask, a span length that is not whole pages, an allocator frame that is not
-  aligned, a region whose end wraps, an occupied slot or a table in a block slot, and the rest of
-  the refusal reasons. `TranslationLookasideBufferFlush` is the proof
+- `Error` says why the mapper refused a mapping. Its variants name an address in the other half or
+  canonical to neither half, an unaligned virtual or physical address, and an address or frame
+  outside the format's physical address mask. They also name a span length that is not whole
+  pages, an unaligned allocator frame, and a region whose end wraps. An occupied slot, a table in
+  a block slot and the remaining refusal reasons have their own variants.
+  `TranslationLookasideBufferFlush` is the proof
   that a table changed, because the translation lookaside buffer (TLB) may still hold the old
   translation. `unmap` and `unlink_table` return one, and the caller discharges it
   with `.flush(invalidate)` or with the `unsafe` `assume_no_stale_entry`.

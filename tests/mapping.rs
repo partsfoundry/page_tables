@@ -1030,8 +1030,8 @@ fn an_error_displays_and_is_an_error() {
     }
 }
 
-/// **Each format exposes its physical address mask**: aarch64 bits [47:12], Sv39 and Sv39Mae bits
-/// [55:12], and IA-32e, VT-d and AMD-Vi bits [51:12].
+/// **Each format exposes its physical address mask**: aarch64 bits [47:12], `Sv39` and `Sv39Mae`
+/// bits [55:12], and IA-32e, VT-d and AMD-Vi bits [51:12].
 #[test]
 fn each_format_exposes_its_physical_address_mask() {
     assert_eq!(Aarch64::PHYSICAL_ADDRESS_MASK, 0x0000_ffff_ffff_f000);

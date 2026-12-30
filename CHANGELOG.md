@@ -5,19 +5,19 @@ sentence beside it.
 
 ## Unreleased
 
-- `MapError` is renamed to `Error` and implements `Hash`; `Error`, `WalkEnd`, `NextMapped` and
-  `PageSize` are `#[non_exhaustive]`, so a new variant or page size is not a breaking change.
-- `Error`'s folded refusals are split by cause (`VirtualAddressMisaligned`,
-  `PhysicalAddressMisaligned`, `SpanLengthMisaligned`, `FrameMisaligned`, `PhysicalRegionOverflow`,
-  `TableInBlockSlot`, `NotCanonical`, `MapperHalfNotLow`), and `WalkEnd` gains `NotCanonical`;
-  `Vtd` and `AmdVi` raise their ceiling to 48 bits with no high half, and `next_mapped` names its
-  reserved-page, high-half and non-canonical refusals.
-- `PageFormat::PHYSICAL_ADDRESS_MASK` is public, and the mapper refuses a physical address or
-  allocator frame outside it with `Error::PhysicalAddressOutOfRange`, checking alignment before
-  the mask and refusing a run whose last page is outside the mask whole.
-- `AmdVi::device_table_entry` and `AmdVi::blocked_device_table_entry` return
-  `Result<[u64; 4], Error>`, refusing an unaligned root with `PhysicalAddressMisaligned` and one
-  with a bit outside the 51:12 field with `PhysicalAddressOutOfRange`.
+- Rename `MapError` to `Error`, which implements `Hash`; `Error`, `WalkEnd`, `NextMapped` and
+  `PageSize` are `#[non_exhaustive]`, so a new variant or page size does not break a match.
+- Split `Error`'s folded refusals by cause (`VirtualAddressMisaligned`, `PhysicalAddressMisaligned`,
+  `SpanLengthMisaligned`, `FrameMisaligned`, `PhysicalRegionOverflow`, `TableInBlockSlot`,
+  `NotCanonical`, `MapperHalfNotLow`) and add `WalkEnd::NotCanonical`. `Vtd` and `AmdVi` raise
+  their ceiling to 48 bits with no high half, and `next_mapped` names its reserved-page, high-half
+  and non-canonical refusals.
+- Expose `PageFormat::PHYSICAL_ADDRESS_MASK` and refuse a physical address or allocator frame
+  outside it with `Error::PhysicalAddressOutOfRange`. The mapper checks alignment before the mask
+  and refuses a run whose last page is outside the mask whole.
+- Return `Result<[u64; 4], Error>` from `AmdVi::device_table_entry` and
+  `AmdVi::blocked_device_table_entry`, refusing an unaligned root with `PhysicalAddressMisaligned`
+  and one with a bit outside the 51:12 field with `PhysicalAddressOutOfRange`.
 - The seven compile-time check constants are crate-private and renamed to end in `_DO_NOT_OVERLAP`.
 - `DirectMemoryAccessRegion`, `WalkStep` and `PageTable` have private fields with accessors
   (`is_writable` for the `writable` field) and `DirectMemoryAccessRegion::new`.
