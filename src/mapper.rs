@@ -168,6 +168,8 @@ where
     /// # Safety
     /// `root` must be a page-aligned frame that is zeroed, or that holds tables of format `F` built
     /// under this contract, and `physical_to_pointer` must satisfy the contract in the type's docs.
+    /// While this mapper is in use, nothing else in software may write `root` or a table reachable
+    /// from it, and nothing else may read one while this mapper writes.
     ///
     /// Every frame `allocate_page_frame` returns must also be page-aligned, owned exclusively by this
     /// mapper from the moment it is returned (no live leaf maps it, and nothing else holds a
@@ -397,16 +399,14 @@ where
     /// ([`PageSize::largest_fitting`], where that is proved), so this maps exactly the pages
     /// [`map_range`](Self::map_range) would. `largest` is the caller's, because only it knows what
     /// the machine supports (x86 has 1 GiB leaves only where `CPUID` says so). `virtual_address`, `physical_address` and `len`
-    /// must be page-aligned. A span that fails partway leaves what was mapped before the error
-    /// mapped.
+    /// must be page-aligned.
     ///
     /// # Errors
     ///
     /// - [`Error::SpanLengthMisaligned`]: `len` is not a multiple of [`PAGE_SIZE`].
     /// - [`Error::BadRegion`]: `virtual_address + len` passes `u64::MAX`.
     /// - [`Error::PhysicalRegionOverflow`]: `physical_address + len` passes `u64::MAX`.
-    /// - [`Error::PhysicalAddressMisaligned`]: once, for a `physical_address` that is not
-    ///   4 KiB-aligned.
+    /// - [`Error::PhysicalAddressMisaligned`]: a `physical_address` that is not 4 KiB-aligned.
     /// - [`Error::PhysicalAddressOutOfRange`]: `physical_address` or the last page of a non-empty
     ///   span has a bit outside [`PageFormat::PHYSICAL_ADDRESS_MASK`].
     /// - [`Error::WrongHalf`], [`Error::NotCanonical`], [`Error::ReservedPage`],
@@ -417,6 +417,9 @@ where
     ///   [`map_block`](Self::map_block) call, for the input each names there. A span that is not
     ///   aligned to a block is mapped with smaller leaves, so the block alignment causes do not
     ///   arise here.
+    ///
+    /// The inputs of the first five bullets are refused before anything is mapped; an error from
+    /// `map_block` can leave earlier leaves mapped.
     #[doc = include_str!("mapper/map_span.md")]
     pub fn map_span(
         &mut self,
@@ -469,20 +472,16 @@ where
         Ok(())
     }
 
-    /// Map `count` consecutive pages. A run whose virtual end passes `u64::MAX` (or whose byte
-    /// length overflows) is refused whole with [`Error::BadRegion`], one whose physical end
-    /// passes `u64::MAX` with [`Error::PhysicalRegionOverflow`], and one whose last page lies
-    /// outside [`PageFormat::PHYSICAL_ADDRESS_MASK`] with [`Error::PhysicalAddressOutOfRange`],
-    /// before anything is mapped. A run that fails partway leaves what was mapped before the
+    /// Map `count` consecutive pages. A run that fails partway leaves what was mapped before the
     /// error mapped.
     ///
     /// # Errors
     ///
-    /// - [`Error::BadRegion`]: `count * PAGE_SIZE` overflows `u64`, or `virtual_address + span`
-    ///   passes `u64::MAX`.
-    /// - [`Error::PhysicalRegionOverflow`]: `physical_address + span` passes `u64::MAX`.
-    /// - [`Error::PhysicalAddressMisaligned`]: once, for a `physical_address` that is not
-    ///   4 KiB-aligned.
+    /// - [`Error::BadRegion`]: `count * PAGE_SIZE` overflows `u64`, or
+    ///   `virtual_address + count * PAGE_SIZE` passes `u64::MAX`.
+    /// - [`Error::PhysicalRegionOverflow`]: `physical_address + count * PAGE_SIZE` passes
+    ///   `u64::MAX`.
+    /// - [`Error::PhysicalAddressMisaligned`]: a `physical_address` that is not 4 KiB-aligned.
     /// - [`Error::PhysicalAddressOutOfRange`]: `physical_address` or the last page of a non-empty
     ///   run has a bit outside [`PageFormat::PHYSICAL_ADDRESS_MASK`].
     /// - [`Error::WrongHalf`], [`Error::NotCanonical`], [`Error::ReservedPage`],
@@ -491,6 +490,9 @@ where
     ///   [`Error::OutOfPageFrames`], [`Error::FrameMisaligned`] and [`Error::AlreadyMapped`]:
     ///   from the per-page [`map`](Self::map) call, for the input each names there. The block
     ///   alignment causes do not arise here.
+    ///
+    /// The pre-check inputs (the first four bullets) are refused before anything is mapped; an
+    /// error from `map` can leave earlier pages mapped.
     #[doc = include_str!("mapper/map_range.md")]
     pub fn map_range(
         &mut self,

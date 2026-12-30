@@ -11,10 +11,9 @@ use page_tables::{Aarch64, Flags, Half, Mapper, PageFormat, PageTable, WalkEnd};
 fn main() -> Result<(), page_tables::Error> {
     let tables: RefCell<Vec<Box<PageTable>>> = RefCell::new(Vec::new());
     let new_table = || {
-        let table = Box::new(PageTable::new());
-        let physical_address = PhysicalMemoryAddress::new(&*table as *const PageTable as u64);
-        tables.borrow_mut().push(table);
-        physical_address
+        tables.borrow_mut().push(Box::new(PageTable::new()));
+        let pointer: *mut PageTable = &mut **tables.borrow_mut().last_mut().unwrap();
+        PhysicalMemoryAddress::new(pointer as u64)
     };
     let root = new_table();
     let to_pointer = (|physical_address: PhysicalMemoryAddress| {

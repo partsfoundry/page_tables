@@ -179,13 +179,13 @@ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryA
 ///
 /// - [`Error::PhysicalAddressMisaligned`] and [`Error::PhysicalRegionOverflow`]: from
 ///   [`grant_pages`], for an unaligned base or a region whose end wraps `u64`.
-/// - [`Error::BadRegion`]: from the defensive `grant_page(...).ok_or(Error::BadRegion)?`, proved
-///   unreachable for an accepted grant by `a_page_index_below_the_count_always_resolves`.
+/// - [`Error::BadRegion`]: not returned for any input; the function keeps the check as a defense.
 /// - [`Error::WrongHalf`], [`Error::NotCanonical`], [`Error::ReservedPage`],
-///   [`Error::PhysicalAddressOutOfRange`], [`Error::OutOfPageFrames`], [`Error::FrameMisaligned`]
-///   and [`Error::AlreadyMapped`]: from [`Mapper::map`] for a granted page or an allocator frame,
+///   [`Error::PhysicalAddressOutOfRange`], [`Error::OutOfPageFrames`] and
+///   [`Error::FrameMisaligned`]: from [`Mapper::map`] for a granted page or an allocator frame,
 ///   with the causes given under `map`. `VirtualAddressMisaligned` is not returned: `grant_page`
 ///   yields page-aligned addresses, and `grant_pages` already refuses an unaligned base.
+/// - [`Error::AlreadyMapped`]: two regions overlap.
 #[doc = include_str!("domain/build_identity_domain.md")]
 pub unsafe fn build_identity_domain<A, P, F>(
     root: PhysicalMemoryAddress,

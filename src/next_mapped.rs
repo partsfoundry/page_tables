@@ -136,6 +136,8 @@ where
     /// - [`Error::ReservedPage`]: `cursor` is in the low half above
     ///   [`PageFormat::LOW_HALF_MAPPING_END`] (for example `Ia32e`'s reserved top page).
     /// - [`Error::VirtualAddressMisaligned`]: `cursor` is not page-aligned.
+    ///
+    /// A `cursor` equal to [`PageFormat::LOW_HALF_MAPPING_END`] answers `Ok(NextMapped::End)`.
     #[doc = include_str!("next_mapped/next_mapped.md")]
     ///
     /// Name: provisional, minted 2026-12-10 (UTC).
