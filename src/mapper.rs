@@ -7,7 +7,7 @@ use super::*;
 
 use crate::page_format::check_half;
 
-/// Why [`Mapper::map`] or [`Mapper::unmap`] refused.
+/// Why this crate refused a call.
 ///
 /// Name: ratified 2026-12-27 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,7 +33,7 @@ pub enum Error {
     ///
     /// Name: provisional, minted 2026-12-30 (UTC).
     SpanLengthMisaligned,
-    /// A frame the allocator returned to `fresh_table` is not page-aligned.
+    /// A frame the allocator returned is not page-aligned.
     ///
     /// Name: provisional, minted 2026-12-30 (UTC).
     FrameMisaligned,
@@ -326,10 +326,10 @@ where
     /// block written one or two levels up, with the tables above it created as needed.
     ///
     /// Refuses a misaligned `virtual_address` or `physical_address` (both must be multiples of `size`), a size the format
-    /// cannot encode ([`Error::UnsupportedSize`]), a block over an existing block
-    /// ([`Error::AlreadyMapped`]), and a present table at or above the block's slot, **including an
-    /// empty table** ([`Error::TableInBlockSlot`]): taking over a table slot would orphan the table
-    /// frame, and the mapper does not own frames to free them.
+    /// cannot encode ([`Error::UnsupportedSize`]), an existing block at or above the block's slot
+    /// ([`Error::AlreadyMapped`]), and a table in the slot itself, **even an empty one**
+    /// ([`Error::TableInBlockSlot`]): taking over a table slot would orphan the table frame, and the
+    /// mapper does not own frames to free them.
     pub fn map_block(
         &mut self,
         virtual_address: V,
@@ -399,7 +399,9 @@ where
     /// ([`PageSize::largest_fitting`], where that is proved), so this maps exactly the pages
     /// [`map_range`](Self::map_range) would. `largest` is the caller's, because only it knows what
     /// the machine supports (x86 has 1 GiB leaves only where `CPUID` says so). `virtual_address`, `physical_address` and `len`
-    /// must be page-aligned. Not atomic: on an error, what was mapped before it stays mapped.
+    /// must be page-aligned. A span whose last page lies outside [`PageFormat::PHYSICAL_ADDRESS_MASK`]
+    /// is refused whole with [`Error::PhysicalAddressOutOfRange`], before anything is mapped. Not
+    /// atomic: on an error, what was mapped before it stays mapped.
     pub fn map_span(
         &mut self,
         virtual_address: V,
@@ -452,8 +454,10 @@ where
     }
 
     /// Map `count` consecutive pages. A run whose virtual end passes `u64::MAX` (or whose byte
-    /// length overflows) is refused whole with [`Error::BadRegion`], and one whose physical end
-    /// passes `u64::MAX` with [`Error::PhysicalRegionOverflow`], before anything is mapped.
+    /// length overflows) is refused whole with [`Error::BadRegion`], one whose physical end
+    /// passes `u64::MAX` with [`Error::PhysicalRegionOverflow`], and one whose last page lies
+    /// outside [`PageFormat::PHYSICAL_ADDRESS_MASK`] with [`Error::PhysicalAddressOutOfRange`],
+    /// before anything is mapped.
     pub fn map_range(
         &mut self,
         virtual_address: V,

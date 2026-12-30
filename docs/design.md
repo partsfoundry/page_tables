@@ -122,9 +122,9 @@ grant. `Mapper::map` would refuse its first page anyway, but deciding it here ma
 provable. A `base + size` that wraps is the other, with `Error::PhysicalRegionOverflow`, since a
 region with no end has no "inside". That closes a proof obligation rather than a reachable bug.
 What the check buys is a confinement property that holds for every `DirectMemoryAccessRegion`
-value, so no new caller has to re-derive it. The mapper refuses a granted page above the format's
-`PageFormat::PHYSICAL_ADDRESS_MASK` with `Error::PhysicalAddressOutOfRange` before writing any
-leaf.
+value, so no new caller has to re-derive it. The builder maps each page at its own address, so
+the mapper refuses a granted page above the format's virtual range with `Error::NotCanonical` or
+`Error::WrongHalf`, and pages mapped before the refusal stay mapped.
 
 Soundness rests on `grant_pages` flooring the page count, not on `grant_page`'s whole-page test.
 Weakening that test to `off >= size` leaves the soundness harness green, and rounding the count up

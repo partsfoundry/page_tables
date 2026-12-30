@@ -513,9 +513,9 @@ const DTE_IW: u64 = 1 << 62;
 
 /// **A device table entry's first qword is built from fields that share no bit**: V, TV, the
 /// four-level mode, the root pointer, `IR` and `IW`. The root is the one operand that is not a
-/// constant: both constructors return `Err(Error::PhysicalAddressOutOfRange)`, not `None`, for a
-/// root with a bit outside `AMD_VI_PHYSICAL_ADDRESS_MASK`, so the root that reaches the `|` lies
-/// inside that mask, and the mask is asserted disjoint from the rest here. Every `|` in
+/// constant: both constructors return `Err(Error::PhysicalAddressOutOfRange)` for a root with a
+/// bit outside `AMD_VI_PHYSICAL_ADDRESS_MASK`, so the root that reaches the `|` lies inside that
+/// mask, and the mask is asserted disjoint from the rest here. Every `|` in
 /// `device_table_entry` and `blocked_device_table_entry` is then its own `^`, and the mutation
 /// exclusions for them name this constant: the compiler checks what no test can.
 ///
