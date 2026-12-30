@@ -14,6 +14,7 @@ impl PageFormat for MyFormat {
     const LEVELS: usize = 3;
     const SPLIT_SHIFT: u32 = 38;
     const LOW_HALF_MAPPING_END: u64 = 1 << 38;
+    const PHYSICAL_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 
     fn is_present(_entry: u64) -> bool {
         false

@@ -25,7 +25,7 @@ diff --git a/src/aarch64.rs b/src/aarch64.rs
 index 7912e79..c6e64cb 100644
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -174,7 +174,7 @@
+@@ -177,7 +177,7 @@
      fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
          let physical_address = physical_address.get();
          // At L3, `0b11` means PAGE, not TABLE. Same bits, different meaning by level.

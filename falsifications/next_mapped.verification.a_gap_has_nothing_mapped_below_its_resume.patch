@@ -14,7 +14,7 @@ Region: 1 src/next_mapped.rs next_mapped_in sha256:02a64a9868d9c241c70bfccec7c24
 diff --git a/src/next_mapped.rs b/src/next_mapped.rs
 --- a/src/next_mapped.rs
 +++ b/src/next_mapped.rs
-@@ -81,7 +81,7 @@
+@@ -97,7 +97,7 @@
              // Nothing below this entry: step over the whole span it covers, and climb out of every
              // table whose last entry that was, so the next read is the entry after it.
              let span = PAGE_SIZE << (9 * (F::LEVELS - 1 - level));

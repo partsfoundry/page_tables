@@ -23,7 +23,7 @@ diff --git a/src/x86_64.rs b/src/x86_64.rs
 index ec977be..d69ac52 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -180,7 +180,7 @@
+@@ -183,7 +183,7 @@
  
      fn leaf_entry(physical_address: PhysicalMemoryAddress, flags: Flags) -> u64 {
          let physical_address = physical_address.get();

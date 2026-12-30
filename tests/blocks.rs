@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress};
 use page_tables::{
-    Aarch64, Flags, Half, Ia32e, MapError, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable,
+    Aarch64, AmdVi, Error, Flags, Half, Ia32e, Mapper, PAGE_SIZE, PageFormat, PageSize, PageTable,
     Sv39, Sv39Mae, TranslationLookasideBufferFlush, Vtd,
 };
 
@@ -241,7 +241,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
             physical(0x1000),
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
     assert_eq!(pool.used(), used, "the refusal allocated a table");
     assert_eq!(
@@ -260,7 +260,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
     m.map_block(
         virtual_cpu(VIRTUAL_ADDRESS + ONE_GIBIBYTE),
@@ -276,7 +276,7 @@ fn a_page_inside_a_block_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::AlreadyMapped)
     );
 }
 
@@ -300,12 +300,12 @@ fn unmapping_inside_a_block_is_refused<F: PageFormat>() {
     .unwrap();
     assert_eq!(
         m.unmap(virtual_cpu(VIRTUAL_ADDRESS)).map(|_| ()),
-        Err(MapError::InsideBlock)
+        Err(Error::InsideBlock)
     );
     assert_eq!(
         m.unmap(virtual_cpu(VIRTUAL_ADDRESS + PAGE_SIZE))
             .map(|_| ()),
-        Err(MapError::InsideBlock)
+        Err(Error::InsideBlock)
     );
     assert!(m.translate(virtual_cpu(VIRTUAL_ADDRESS)).is_some());
 }
@@ -337,7 +337,7 @@ fn a_block_over_a_table_is_refused<F: PageFormat>() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::AlreadyMapped)
+        Err(Error::TableInBlockSlot)
     );
 }
 
@@ -359,7 +359,7 @@ fn a_misaligned_block_is_refused() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::Misaligned)
+        Err(Error::VirtualAddressMisaligned)
     );
     assert_eq!(
         m.map_block(
@@ -368,7 +368,7 @@ fn a_misaligned_block_is_refused() {
             PageSize::OneGibibyte,
             Flags::user_data()
         ),
-        Err(MapError::Misaligned)
+        Err(Error::PhysicalAddressMisaligned)
     );
     assert_eq!(pool.used(), 1, "a refused block allocated a table");
 }
@@ -385,7 +385,7 @@ fn vtd_declines_blocks() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::UnsupportedSize)
+        Err(Error::UnsupportedSize)
     );
     assert_eq!(pool.used(), 1);
     // And a 4 KiB "block" is a page, on every format, this one included.
@@ -444,7 +444,7 @@ fn a_span_maps_exactly_its_pages<F: PageFormat>() {
     assert_eq!(
         m.unmap(virtual_cpu(virtual_address + PAGE_SIZE))
             .map(|_| ()),
-        Err(MapError::InsideBlock)
+        Err(Error::InsideBlock)
     );
     let (_, flush) = m.unmap(virtual_cpu(virtual_address)).unwrap();
     never_installed(flush);
@@ -570,8 +570,63 @@ fn a_span_that_is_not_whole_pages_is_refused() {
             Flags::kernel_data(),
             PageSize::TwoMebibytes
         ),
-        Err(MapError::Misaligned)
+        Err(Error::SpanLengthMisaligned)
     );
+}
+
+/// **The IOMMU formats have no high half**: `SPLIT_SHIFT` is 48 and `LOW_HALF_MAPPING_END` is
+/// `1 << 48`, `is_in_half` admits only addresses below that ceiling in the low half, and a high
+/// mapper refuses a low address with `WrongHalf` and the ceiling itself with `NotCanonical`.
+fn iommu_formats_have_no_high_half<F: PageFormat>() {
+    assert_eq!(F::SPLIT_SHIFT, 48);
+    assert_eq!(F::LOW_HALF_MAPPING_END, 1 << 48);
+    assert!(F::is_in_half(Half::Low, (1 << 48) - PAGE_SIZE));
+    assert!(!F::is_in_half(Half::Low, 1 << 48));
+    assert!(!F::is_in_half(Half::High, 0));
+    assert!(!F::is_in_half(Half::High, 1 << 48));
+
+    let pool = Pool::new(8);
+    let mut low = pool.mapper::<F>(Half::Low);
+    low.map(
+        virtual_cpu(1 << 47),
+        physical(PHYSICAL_ADDRESS),
+        Flags::user_data(),
+    )
+    .unwrap();
+    assert!(low.translate(virtual_cpu(1 << 47)).is_some());
+    assert_eq!(
+        low.map(
+            virtual_cpu(1 << 48),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
+        Err(Error::NotCanonical)
+    );
+
+    let pool = Pool::new(8);
+    let mut high = pool.mapper::<F>(Half::High);
+    assert_eq!(
+        high.map(
+            virtual_cpu(VIRTUAL_ADDRESS),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
+        Err(Error::WrongHalf)
+    );
+    assert_eq!(
+        high.map(
+            virtual_cpu(1 << 48),
+            physical(PHYSICAL_ADDRESS),
+            Flags::user_data()
+        ),
+        Err(Error::NotCanonical)
+    );
+}
+
+#[test]
+fn iommu_formats_have_no_high_half_on_vtd_and_amd_vi() {
+    iommu_formats_have_no_high_half::<Vtd>();
+    iommu_formats_have_no_high_half::<AmdVi>();
 }
 
 /// **`Ia32e` never maps the top page of the user half, as a page or inside a block**, and the
@@ -591,7 +646,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
             physical(PHYSICAL_ADDRESS),
             Flags::user_data()
         ),
-        Err(MapError::ReservedPage),
+        Err(Error::ReservedPage),
         "the top page of the x86_64 user half was mapped",
     );
     assert_eq!(
@@ -601,7 +656,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
             PageSize::TwoMebibytes,
             Flags::user_data()
         ),
-        Err(MapError::ReservedPage),
+        Err(Error::ReservedPage),
         "a block reaching the top page of the x86_64 user half was mapped",
     );
     assert_eq!(
@@ -611,7 +666,7 @@ fn the_top_user_page_is_never_mapped_on_ia32e() {
             PageSize::OneGibibyte,
             Flags::user_data()
         ),
-        Err(MapError::ReservedPage),
+        Err(Error::ReservedPage),
     );
     assert_eq!(
         m.map(

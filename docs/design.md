@@ -55,10 +55,10 @@ VT-d has second-level superpages (bit 7), but whether a unit walks them is `CAP_
 answer, which the driver that owns the domain does not read. So `Vtd` writes pages only, and bit 7
 stays outside the permitted set. A domain is a few granted pages, so blocks win nothing yet.
 
-`SPLIT_SHIFT` is not a VT-d concept, since I/O virtual addresses have no halves. It stays at
-`Ia32e`'s 47, so `is_in_half` admits every physical address on a machine with less than 128 TiB of
-random access memory (RAM). The address mask is the CPU's bits 51:12, not the `CAP_REG.MGAW` width
-the hardware reports.
+`SPLIT_SHIFT` is not a VT-d concept, since I/O virtual addresses have no halves: 48 is a ceiling
+with no high half, so `is_in_half` admits only the low half and every address below 256 TiB is in
+it, which is the whole range four 9-bit levels translate. The address mask is the CPU's bits 51:12,
+not the `CAP_REG.MGAW` width the hardware reports.
 
 ## AMD-Vi
 
@@ -78,7 +78,9 @@ it.
 
 The device table entry lives in this crate rather than in a driver. Its claims are bit positions,
 so Kani proves them on any host, where an x86-64 kernel's own proofs compile only on an x86-64
-host.
+host. Both device-table constructors return a `Result`: an unaligned root is
+`Error::PhysicalAddressMisaligned`, and one with a bit outside the 51:12 field is
+`Error::PhysicalAddressOutOfRange`, rather than silently masking the root to a different table.
 
 ## Reserved bits are spelled as literals
 
@@ -91,8 +93,10 @@ So every permitted-bit set (`VTD_PERMITTED_BITS` and the AMD-Vi sets) is a liter
 architecture chooses the bit positions, and the crate spells them rather than citing itself. The
 same holds one level down: a harness reads the address field out of the word by hand, since an
 encoder and its own decoder agree even when both shift wrong. A harness makes no assumption on the
-physical address, because masking it is the encoder's job. A host test feeds an address with bits
-above 51 set, the only input that asks the encoder to mask.
+physical address, because masking it is the encoder's job, though `Mapper` refuses an address or
+allocator frame with a bit outside `PageFormat::PHYSICAL_ADDRESS_MASK` with
+`Error::PhysicalAddressOutOfRange` before reaching the encoder. A host test feeds an address with
+bits above 51 set, the only input that asks the encoder to mask.
 
 ## DMA domains
 
@@ -112,12 +116,15 @@ A single-stage RISC-V IOMMU translation faults on a leaf whose `U` bit is clear.
 `Flags::user_data`, or `Flags::user_read_only_data` for a region the device may only read. Each
 region says which, so a read-only firmware region stays read-only.
 
-`grant_pages` refuses two grants rather than approximate them. An unaligned base is one: rounding
-down maps bytes below it, and rounding up shifts the grant. `Mapper::map` would refuse its first
-page anyway, but deciding it here makes the refusal provable. A `base + size` that wraps is the
-other, since a region with no end has no "inside". That closes a proof obligation rather than a
-reachable bug. What the check buys is a confinement property that holds for every
-`DirectMemoryAccessRegion` value, so no new caller has to re-derive it.
+`grant_pages` refuses two grants rather than approximate them. An unaligned base is one, with
+`Error::PhysicalAddressMisaligned`: rounding down maps bytes below it, and rounding up shifts the
+grant. `Mapper::map` would refuse its first page anyway, but deciding it here makes the refusal
+provable. A `base + size` that wraps is the other, with `Error::PhysicalRegionOverflow`, since a
+region with no end has no "inside". That closes a proof obligation rather than a reachable bug.
+What the check buys is a confinement property that holds for every `DirectMemoryAccessRegion`
+value, so no new caller has to re-derive it. The builder maps each page at its own address, so
+the mapper refuses a granted page above the format's virtual range with `Error::NotCanonical` or
+`Error::WrongHalf`, and pages mapped before the refusal stay mapped.
 
 Soundness rests on `grant_pages` flooring the page count, not on `grant_page`'s whole-page test.
 Weakening that test to `off >= size` leaves the soundness harness green, and rounding the count up

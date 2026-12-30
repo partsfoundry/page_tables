@@ -27,7 +27,7 @@ diff --git a/src/page_format.rs b/src/page_format.rs
 index 17cfa18..b256b04 100644
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -50,7 +50,6 @@
+@@ -69,7 +69,6 @@
  pub fn is_user_page_virtual_address<F: PageFormat>(virtual_address: VirtualCpuAddress) -> bool {
      let virtual_address = virtual_address.get();
      F::is_in_half(Half::Low, virtual_address)

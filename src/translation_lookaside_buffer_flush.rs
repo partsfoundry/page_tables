@@ -11,7 +11,7 @@ use crate::VirtualAddressKind;
 /// memory reads back as the previous owner's data. `unmap` returns this; it is `#[must_use]`, and
 /// only [`flush`](Self::flush) or the `unsafe`
 /// [`assume_no_stale_entry`](Self::assume_no_stale_entry) discharges it.
-/// [`MapError::AlreadyMapped`](crate::MapError::AlreadyMapped) forces
+/// [`Error::AlreadyMapped`](crate::Error::AlreadyMapped) forces
 /// break-before-make. Mapping a page that was invalid returns none, but some hardware may have
 /// cached the invalid entry: a RISC-V hart, a RISC-V IOMMU, VT-d with Caching Mode set, and AMD-Vi
 /// with `NpCache` set. There the caller of `map` invalidates the pages it mapped. On a RISC-V hart

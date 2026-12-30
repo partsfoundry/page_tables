@@ -9,13 +9,13 @@ A device's domain maps the address that the device emits:
 
 ```
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress, VirtualDeviceAddress};
-use page_tables::{Aarch64, Flags, MapError, Mapper, PageTable};
+use page_tables::{Aarch64, Flags, Error, Mapper, PageTable};
 
 fn grant<A, P>(
     m: &mut Mapper<A, P, Aarch64, VirtualDeviceAddress>,
     address: VirtualDeviceAddress,
     page: PhysicalMemoryAddress,
-) -> Result<(), MapError>
+) -> Result<(), Error>
 where
     A: FnMut() -> Option<PhysicalMemoryAddress>,
     P: Fn(PhysicalMemoryAddress) -> *mut PageTable,
@@ -28,13 +28,13 @@ The same function with a CPU's address does not compile:
 
 ```compile_fail,E0308
 use memory_address_kinds::{PhysicalMemoryAddress, VirtualCpuAddress, VirtualDeviceAddress};
-use page_tables::{Aarch64, Flags, MapError, Mapper, PageTable};
+use page_tables::{Aarch64, Flags, Error, Mapper, PageTable};
 
 fn grant<A, P>(
     m: &mut Mapper<A, P, Aarch64, VirtualDeviceAddress>,
     address: VirtualCpuAddress,
     page: PhysicalMemoryAddress,
-) -> Result<(), MapError>
+) -> Result<(), Error>
 where
     A: FnMut() -> Option<PhysicalMemoryAddress>,
     P: Fn(PhysicalMemoryAddress) -> *mut PageTable,

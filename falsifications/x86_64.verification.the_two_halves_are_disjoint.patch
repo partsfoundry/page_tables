@@ -20,7 +20,7 @@ Region: 1 src/page_format.rs PageFormat::is_in_half sha256:2edc641a562a317864dea
 diff --git a/src/page_format.rs b/src/page_format.rs
 --- a/src/page_format.rs
 +++ b/src/page_format.rs
-@@ -134,7 +134,7 @@
+@@ -178,7 +178,7 @@
          let top = virtual_address >> Self::SPLIT_SHIFT;
          match half {
              Half::Low => top == 0,

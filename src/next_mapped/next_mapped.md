@@ -2,9 +2,10 @@
 descent included. A budget below [`PageFormat::LEVELS`] counts as `LEVELS`, so every call
 that does not find a page moves past at least one.
 
-Refuses a mapper of the high half and a `cursor` outside the low half or above
-[`PageFormat::LOW_HALF_MAPPING_END`] ([`MapError::WrongHalf`]), and a misaligned one
-([`MapError::Misaligned`]).
+Refuses a mapper of the high half ([`Error::MapperHalfNotLow`]), a `cursor` in the other half
+([`Error::WrongHalf`]) or in neither half ([`Error::NotCanonical`]), one inside the low half but
+above [`PageFormat::LOW_HALF_MAPPING_END`] ([`Error::ReservedPage`]), and a misaligned one
+([`Error::VirtualAddressMisaligned`]).
 
 # Examples
 

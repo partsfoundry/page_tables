@@ -6,7 +6,7 @@
 //!
 //! **A block is a leaf the walk meets early.** [`PageSize`] names the 2 MiB and 1 GiB leaves, and
 //! [`Mapper::map_span`] picks the largest that fits. `map` refuses to descend through a block,
-//! `unmap` refuses to take a 4 KiB bite out of one ([`MapError::InsideBlock`]), and `translate`
+//! `unmap` refuses to take a 4 KiB bite out of one ([`Error::InsideBlock`]), and `translate`
 //! stops at one and adds the offset. Nothing splits a block.
 //!
 //! # BUGS
@@ -24,8 +24,8 @@
 //! (`SW_DEVICE`) is software bookkeeping in a bit the hardware ignores; a machine with Svpbmt
 //! would want bits 62:61, and no format here sets them. `Sv39Mae` sets bit 60, which OpenBSD names
 //! `SH` and T-Head's `XTheadMae` specification names `T`, trustable; neither says what clearing it
-//! would do. `Vtd` and `AmdVi` set `SPLIT_SHIFT` to 47 as a ceiling, so a domain over a frame
-//! above 128 TiB gets `WrongHalf`, an error about a concept I/O virtual addresses do not have.
+//! would do. `Vtd` and `AmdVi` set `SPLIT_SHIFT` to 48 as a ceiling with no high half, so a
+//! domain over an address at or above 256 TiB gets `NotCanonical`.
 //!
 //! Name: ratified 2026-11-14 (UTC).
 
@@ -82,7 +82,7 @@ mod virtual_address_kind;
 
 pub use flags::Flags;
 use flags::*;
-pub use mapper::{MapError, Mapper, Walk, WalkEnd, WalkStep};
+pub use mapper::{Error, Mapper, Walk, WalkEnd, WalkStep};
 pub use next_mapped::NextMapped;
 pub use page_format::{Half, PageFormat, is_user_page_virtual_address};
 pub use page_size::{PAGE_SIZE, PageSize};

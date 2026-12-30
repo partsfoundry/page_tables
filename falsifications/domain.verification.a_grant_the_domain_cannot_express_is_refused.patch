@@ -15,17 +15,17 @@ smallest being `base = 2^64 - 4096` with `size = 4096`.
 The alignment guard above it is broken by the `an_enumerated_page_lies_inside_the_grant` record
 instead.
 
-Region: 1 src/domain.rs grant_pages sha256:e8e2a1c5142e4e15e380637614aa58054ea88906ab7d6e978bd5331fe245c134
+Region: 1 src/domain.rs grant_pages sha256:098482e373d161c0ac4f81af0c73499ffef5c221620af7233a66e46535bf71a9
 
 diff --git a/src/domain.rs b/src/domain.rs
 --- a/src/domain.rs
 +++ b/src/domain.rs
-@@ -47,9 +47,6 @@
+@@ -80,9 +80,6 @@
      if !r.base.is_multiple_of(PAGE_SIZE) {
-         return Err(MapError::Misaligned);
+         return Err(Error::PhysicalAddressMisaligned);
      }
 -    if r.base.checked_add(r.size).is_none() {
--        return Err(MapError::BadRegion);
+-        return Err(Error::PhysicalRegionOverflow);
 -    }
      Ok(r.size / PAGE_SIZE)
  }

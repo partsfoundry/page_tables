@@ -13,7 +13,7 @@ Region: 1 src/aarch64.rs Aarch64::attributes sha256:a576eaa73f00e3a1c6c8f1988975
 diff --git a/src/aarch64.rs b/src/aarch64.rs
 --- a/src/aarch64.rs
 +++ b/src/aarch64.rs
-@@ -135,7 +135,7 @@
+@@ -139,7 +139,7 @@
              (false, true) => AP_RW_EL1,
              (false, false) => AP_RO_EL1,
          };

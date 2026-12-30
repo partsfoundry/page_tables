@@ -17,7 +17,7 @@ diff --git a/src/x86_64.rs b/src/x86_64.rs
 index ec977be..8115d6e 100644
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -228,7 +228,7 @@
+@@ -231,7 +231,7 @@
          match size {
              PageSize::FourKibibytes => Some(Self::leaf_entry(physical_address, flags)),
              PageSize::TwoMebibytes | PageSize::OneGibibyte => Some(

@@ -31,7 +31,7 @@ Region: 1 src/x86_64.rs Ia32e::attributes sha256:61e167303c59d5be0c3938fd9e15a5e
 diff --git a/src/x86_64.rs b/src/x86_64.rs
 --- a/src/x86_64.rs
 +++ b/src/x86_64.rs
-@@ -143,7 +143,7 @@
+@@ -147,7 +147,7 @@
          // which `arch::x86_64::initialize` sets on every core that offers it; this crate cannot check.
          if flags.is_kernel_executable() {
              bits |= SW_KERNEL_EXEC;

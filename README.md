@@ -32,8 +32,8 @@ and its address field holds a physical page number (PPN).
 | Sv39 | `Sv39` | 3 | 38 | 4 KiB, 2 MiB, 1 GiB | write, user, execute at the privilege the `U` bit names, global, device |
 | T-Head Sv39 | `Sv39Mae` | 3 | 38 | 4 KiB, 2 MiB, 1 GiB | the same as `Sv39`; the memory type in bits 63:60 stays outside `Flags` |
 | IA-32e | `Ia32e` | 4 | 47 | 4 KiB, 2 MiB, 1 GiB | write, user, execute for either privilege, global, device, write-combining |
-| VT-d | `Vtd` | 4 | 47, a ceiling | 4 KiB | write only; read is implied by presence |
-| AMD-Vi | `AmdVi` | 4 | 47, a ceiling | 4 KiB | write only; read is granted by every leaf |
+| VT-d | `Vtd` | 4 | 48, a ceiling | 4 KiB | write only; read is implied by presence |
+| AMD-Vi | `AmdVi` | 4 | 48, a ceiling | 4 KiB | write only; read is granted by every leaf |
 
 - `Mapper` descends the levels, allocates intermediate tables through the caller's allocator, and
   writes leaves. `map` maps one page, `map_block` one block, `map_range` a run of pages and
@@ -44,7 +44,12 @@ and its address field holds a physical page number (PPN).
   combination, and `Flags::makes_writable_executable_pair` reports two mappings whose combination
   would make a frame writable through one and executable through the other. A format translates
   `Flags` to and from its own descriptor bits.
-- `MapError` says why the mapper refused a mapping. `TranslationLookasideBufferFlush` is the proof
+- `Error` says why the mapper refused a mapping. Its variants name an address in the other half or
+  canonical to neither half, an unaligned virtual or physical address, and an address or frame
+  outside the format's physical address mask. They also name a span length that is not whole
+  pages, an unaligned allocator frame, and a region whose end wraps. An occupied slot, a table in
+  a block slot and the remaining refusal reasons have their own variants.
+  `TranslationLookasideBufferFlush` is the proof
   that a table changed, because the translation lookaside buffer (TLB) may still hold the old
   translation. `unmap` and `unlink_table` return one, and the caller discharges it
   with `.flush(invalidate)` or with the `unsafe` `assume_no_stale_entry`.
@@ -253,14 +258,18 @@ git apply -R -p1 host-test-falsifications/nth_allocation.a_failed_map_span_maps_
 - An emptied intermediate table stays linked. The mapper does not own frames and cannot free one,
   so `Mapper::next_mapped` reads the empty slots and can report a gap where a pruned tree would
   read nothing.
-- This crate never returns `MapError::WritableAndExecutable`; a caller that tracks aliases may,
+- This crate never returns `Error::WritableAndExecutable`; a caller that tracks aliases may,
   when a mapping would make a frame writable through one mapping and executable through another.
-  `MapError::BadRegion` comes from the domain builder
-  and from a range or span whose end wraps.
-- The IOMMU formats' `SPLIT_SHIFT = 47` is a ceiling, not a split. A frame above 128 TiB answers
-  `WrongHalf`, an error about a concept an I/O virtual address does not have.
+  `Error::BadRegion` comes from a range or span whose virtual end wraps, and
+  `Error::PhysicalRegionOverflow` from the domain builder and a range or span whose physical end
+  wraps.
+- The IOMMU formats' `SPLIT_SHIFT = 48` is a ceiling with no high half, not a split. Every address
+  below 256 TiB is the low half, and an address at or above the ceiling answers `NotCanonical`.
+- A physical address or allocator frame with a bit outside the format's `PHYSICAL_ADDRESS_MASK`
+  is refused with `Error::PhysicalAddressOutOfRange`. Alignment is checked before the mask, so an
+  address that is both unaligned and too wide reports `PhysicalAddressMisaligned`.
 - `Ia32e` refuses to map the top page of the low half (`0x0000_7fff_ffff_f000`) with
-  `MapError::ReservedPage`; the other formats map the whole low half.
+  `Error::ReservedPage`; the other formats map the whole low half.
 - `PageTable::entries()` returns the raw entry words for reading only: the field is private and
   there is no mutable accessor. `Flags` implements `Hash` and does not implement `Ord`.
 - Sv39 `SW_DEVICE` is software bookkeeping in a bit the hardware ignores. Svpbmt bits 62:61 are

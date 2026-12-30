@@ -24,7 +24,7 @@ Region: 1 src/sv39.rs PPN_SHIFT sha256:682cefe3527930a6bcd36abfcfc08534b34d7fb02
 diff --git a/src/sv39.rs b/src/sv39.rs
 --- a/src/sv39.rs
 +++ b/src/sv39.rs
-@@ -30,7 +30,7 @@
+@@ -32,7 +32,7 @@
  const SW_DEVICE: u64 = 1 << 8;
  
  /// The PPN occupies bits [53:10] of a PTE: 44 bits.
