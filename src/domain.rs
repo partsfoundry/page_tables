@@ -173,7 +173,10 @@ pub fn grant_page(r: DirectMemoryAccessRegion, i: u64) -> Option<PhysicalMemoryA
 /// # Safety
 /// `root` and every frame `allocate_page_frame` returns must be zeroed and page-aligned, and `physical_to_pointer`
 /// must satisfy [`Mapper`]'s contract (the tables are reachable through it). The caller owns `root`
-/// and must not install it anywhere until this returns `Ok`.
+/// and must not install it anywhere until this returns `Ok`. Every frame `allocate_page_frame`
+/// returns must also be owned exclusively by this build from the moment it is returned, as
+/// [`Mapper::new`] asks, and until this returns nothing else in software may read or write `root`
+/// or those frames.
 ///
 /// # Errors
 ///

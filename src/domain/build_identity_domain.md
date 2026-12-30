@@ -29,7 +29,8 @@ fn main() -> Result<(), page_tables::Error> {
         build_identity_domain::<_, _, Aarch64>(root, || Some(new_table()), to_pointer, &regions)?;
     }
     // SAFETY: `root` was zeroed when it was made and has been written only by the build, the same
-    // transform reaches every table, and the mapper's allocator is `|| None`.
+    // transform reaches every table, and the mapper's allocator is `|| None`. Nothing else reads or
+    // writes the tables while the mapper is in use.
     let mapper: Mapper<
         _,
         fn(PhysicalMemoryAddress) -> *mut PageTable,

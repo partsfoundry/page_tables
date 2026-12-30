@@ -7,6 +7,9 @@ sentence beside it.
 
 - Add worked examples to the crate page and every public entry point, and `# Errors` and `# Panics`
   sections to the fallible functions and panicking methods.
+- `Mapper::new`'s safety contract accepts a `root` that already holds tables built under it, and
+  says that nothing else in software may write the tables while the mapper is in use, or read them
+  while it writes.
 - Rename `MapError` to `Error`, which implements `Hash`; `Error`, `WalkEnd`, `NextMapped` and
   `PageSize` are `#[non_exhaustive]`, so a new variant or page size does not break a match.
 - Split `Error`'s folded refusals by cause (`VirtualAddressMisaligned`, `PhysicalAddressMisaligned`,

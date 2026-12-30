@@ -22,6 +22,7 @@ fn main() -> Result<(), page_tables::Error> {
     }) as fn(PhysicalMemoryAddress) -> *mut PageTable;
     // SAFETY: `root` is a fresh, zeroed, 4 KiB-aligned table. Every address this allocator returns
     // has the same property, and the transform maps a "physical" address to the host table it names.
+    // Nothing else reads or writes the tables while the mapper is in use.
     let mut mapper: Mapper<_, fn(PhysicalMemoryAddress) -> *mut PageTable, Aarch64> =
         unsafe { Mapper::new(root, Half::Low, || Some(new_table()), to_pointer) };
 
